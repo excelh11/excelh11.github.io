@@ -347,13 +347,27 @@ main { padding-top: 4px; }
 .where-box .wb-phrases { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .where-box .wb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; }
 .where-box .wb-phrase {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 40px;
   background: #fff; border: 2px solid #ffd97a; border-radius: 999px;
-  padding: 6px 12px; cursor: pointer; font: inherit; text-align: left;
+  padding: 5px 6px 5px 13px; cursor: pointer; font: inherit; text-align: left;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
 }
-.where-box .wb-phrase:active { background: #fff3cd; }
+.where-box .wb-phrase:active { background: #fff3cd; transform: scale(0.985); }
+.where-box .wb-phrase.is-speaking {
+  background: #fff3cd; border-color: #ff9f1c;
+  box-shadow: 0 0 0 3px rgba(255, 159, 28, 0.22);
+}
+/* 아이콘·글자는 눌림을 가로채지 않고 항상 버튼이 탭을 받습니다 */
+.where-box .wb-phrase > span { pointer-events: none; }
 .where-box .wb-en { font-weight: 800; color: #1f2a5a; font-size: 1rem; line-height: 1.35; }
-.where-box .wb-speak { font-size: 0.82rem; opacity: 0.75; }
+.where-box .wb-speak {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: 0 0 30px; border-radius: 999px;
+  background: #fff3cd; border: 1px solid #ffd97a;
+  font-size: 0.9rem; opacity: 0.95;
+}
+.where-box .wb-phrase.is-speaking .wb-speak { background: #ffd97a; opacity: 1; }
 .where-box .wb-ko { font-size: 0.92rem; color: #6b4a00; font-weight: 700; }
 .where-box .wb-point { margin: 8px 0 0; font-size: 0.86rem; line-height: 1.5; color: #7a5a10; }
 .api-defs {

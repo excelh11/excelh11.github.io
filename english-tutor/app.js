@@ -928,24 +928,106 @@
     return us[0] || en[0] || null;
   }
 
-  function speak(text, rate) {
-    const clean = String(text || "").trim();
+  /* 앱의 모든 발음 버튼(단어·구절·예문·사전)이 이 한 함수만 거칩니다.
+     iOS Safari·홈 화면 앱에서는 cancel() 한 직후 같은 순간에 speak()를 넣으면
+     엔진이 '취소 중' 상태로 남아 방금 넣은 문장을 조용히 버립니다. 버튼을 처음 누를 때는
+     소리가 나오다가, 소리가 나는 중에 다음 버튼을 누르면 무음이 되던 원인입니다.
+     그래서 (1) 지금 소리가 나고 있을 때만 cancel() 하고,
+          (2) 새 문장은 취소가 끝날 틈(180ms)을 두고 넣고,
+          (3) 0.8초 안에 시작 신호가 없으면 한 번만 다시 넣습니다. */
+  let speakToken = 0;
+  let speakingEl = null;
+  const speechLog = [];
+
+  function speechBusy(synth) {
+    try { return !!(synth.speaking || synth.pending || synth.paused); } catch (e) { return false; }
+  }
+  function speechAlive(synth) {
+    try { return !!(synth.speaking || synth.pending); } catch (e) { return false; }
+  }
+  function logSpeech(rec) {
+    speechLog.push(rec);
+    if (speechLog.length > 12) speechLog.shift();
+  }
+  function setSpeakingMark(el, on) {
+    if (!el) return;
+    if (on) {
+      if (speakingEl && speakingEl !== el) setSpeakingMark(speakingEl, false);
+      speakingEl = el;
+      try { el.classList.add("is-speaking"); } catch (e) {}
+    } else {
+      if (speakingEl === el) speakingEl = null;
+      try { el.classList.remove("is-speaking"); } catch (e) {}
+    }
+  }
+
+  function speak(text, rate, el) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (!clean) return;
-    if (!("speechSynthesis" in window)) {
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance !== "function") {
       toast("이 기기에서는 소리 재생을 지원하지 않아요. 대신 발음 팁을 읽어 봐!");
       return;
     }
-    try {
-      window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    const speed = rate || 0.9;
+    const token = ++speakToken;
+    if (speakingEl && speakingEl !== el) setSpeakingMark(speakingEl, false);
+    setSpeakingMark(el || null, true);
+    logSpeech({ text: clean, rate: speed, at: Date.now(), result: "requested" });
+
+    const finish = (result) => {
+      if (token !== speakToken) return;
+      setSpeakingMark(el || null, false);
+      logSpeech({ text: clean, rate: speed, at: Date.now(), result: result });
+    };
+
+    const fire = (attempt) => {
+      if (token !== speakToken) return;
+      let started = false;
       const u = new SpeechSynthesisUtterance(clean);
       u.lang = "en-US";
       const v = pickEnglishVoice();
       if (v) u.voice = v;
-      u.rate = rate || 0.9;
+      u.rate = speed;
       u.pitch = 1.05;
-      window.speechSynthesis.speak(u);
-    } catch (e) {
-      toast("소리를 내지 못했어요. 다시 한번 눌러 봐!");
+      u.volume = 1;
+      u.onstart = () => { started = true; logSpeech({ text: clean, rate: speed, at: Date.now(), result: "started" }); };
+      u.onend = () => finish("ended");
+      u.onerror = () => finish("error");
+      try {
+        synth.speak(u);
+        // iOS는 취소 뒤 엔진이 멈춰(paused) 있으면 넣은 문장을 재생하지 않습니다.
+        if (synth.paused) synth.resume();
+      } catch (e) {
+        finish("error");
+        return;
+      }
+      window.setTimeout(() => {
+        if (token !== speakToken) return;
+        if (started || speechAlive(synth)) {
+          // 시작·종료 신호를 보내지 않는 브라우저가 있어 버튼 표시만 따로 정리합니다.
+          window.setTimeout(() => { if (!speechAlive(synth)) finish("ended"); }, 12000);
+          return;
+        }
+        if (attempt >= 1) { finish("silent"); return; }
+        try { synth.cancel(); } catch (e) {}
+        window.setTimeout(() => {
+          if (token !== speakToken) return;
+          fire(attempt + 1);
+        }, 220);
+      }, 800);
+    };
+
+    const busy = speechBusy(synth);
+    if (busy) {
+      try { synth.cancel(); } catch (e) {}
+      window.setTimeout(() => {
+        if (token !== speakToken) return;
+        try { if (synth.paused) synth.resume(); } catch (e) {}
+        fire(0);
+      }, 180);
+    } else {
+      fire(0);
     }
   }
 
@@ -1922,7 +2004,7 @@
       const btn = e.target.closest("[data-action]");
       if (!btn) return;
       const action = btn.getAttribute("data-action");
-      if (action === "speak") speak(btn.getAttribute("data-word"), parseFloat(btn.getAttribute("data-rate")) || 0.9);
+      if (action === "speak") speak(btn.getAttribute("data-word"), parseFloat(btn.getAttribute("data-rate")) || 0.9, btn);
       else if (action === "play-audio") playAudioUrl(btn.getAttribute("data-url"));
       else if (action === "pron-check") startRecognition("pron", btn.getAttribute("data-word"));
     });
@@ -2070,7 +2152,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=10").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=11").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -2090,6 +2172,9 @@
     handleLookup: handleLookup,
     lookup: function (w) { handleLookup(w); return document.getElementById("word-result").innerText; },
     simulatePronResult: function (target, alts) { showPronunciationResult(target, alts); },
+    speak: speak,
+    lastSpeech: function () { return speechLog.length ? speechLog[speechLog.length - 1] : null; },
+    speechLog: function () { return speechLog.slice(-12); },
     wordCount: HEADWORDS.length,
     pluralize: pluralize,
     state: function () { return state; }
