@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>영어 튜터 — 단어 & 라이팅</title>
+  <meta name="description" content="9세 친구를 위한 영어 단어·발음·라이팅 튜터. 답을 바로 알려주지 않고 스스로 생각하게 도와줘요.">
+  <meta name="theme-color" content="#ffc94a">
+  <link rel="manifest" href="manifest.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="영어 튜터">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🐣</div>
+        <div class="brand-text">
+          <h1>영어 튜터</h1>
+          <p>단어 &amp; 라이팅</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="quick-helper-btn" class="icon-btn" aria-label="품사 도우미 열기" title="품사 도우미">📚</button>
+        <button id="settings-btn" class="icon-btn" aria-label="설정 열기" title="설정">⚙️</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- ============ 단어 탭 ============ -->
+      <section id="tab-word" class="tab-panel active" aria-label="단어 탭">
+        <div class="hero-card">
+          <div class="hero-title">영어 단어를 찾아봐! 🔎</div>
+          <p class="hero-sub">단어 하나를 직접 쓰거나 🎤 마이크로 말해 봐. <b>문장 통역은 안 돼요!</b> 단어는 1~2개까지만 넣어 줘.</p>
+          <div class="search-row">
+            <input id="word-input" type="text" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
+                   placeholder="영어 단어를 입력해 봐 (예: apple)" aria-label="영어 단어 입력" maxlength="60">
+            <button id="word-mic-btn" class="mic-btn" type="button" aria-label="마이크로 단어 말하기" title="마이크로 말하기">🎤</button>
+          </div>
+          <div class="search-actions">
+            <button id="word-search-btn" class="btn btn-primary btn-big" type="button">찾아보기 ✨</button>
+            <button id="word-random-btn" class="btn btn-soft" type="button" aria-label="랜덤 단어" title="랜덤 단어">🎲</button>
+          </div>
+          <div id="word-mic-status" class="mic-status hidden" role="status" aria-live="polite"></div>
+          <div class="quick-words" id="quick-words" aria-label="추천 단어"></div>
+        </div>
+
+        <div id="word-block" class="block-card hidden" role="alert">
+          <div class="block-emoji" aria-hidden="true">🙅‍♀️</div>
+          <p class="block-text">문장 전체는 통역해 주지 않아요! 영어 단어는 3개 미만(1~2개)으로만 넣어 주세요.</p>
+          <p class="block-sub">궁금한 <b>단어 하나</b>만 쏙 골라서 다시 찾아봐! 💡</p>
+        </div>
+
+        <div id="word-result" class="word-result" aria-live="polite"></div>
+        <div id="word-suggestions" class="suggestions"></div>
+
+        <div class="card helper-strip">
+          <div class="section-label">📚 품사가 헷갈리면 언제든 눌러 봐!</div>
+          <div id="helper-quick" class="chip-row"></div>
+        </div>
+      </section>
+
+      <!-- ============ 라이팅 탭 ============ -->
+      <section id="tab-writing" class="tab-panel" aria-label="라이팅 탭">
+        <div class="section-head">
+          <h2>✍️ 라이팅 코치</h2>
+          <p>답을 바로 주지 않을 거야! 질문을 따라가며 스스로 멋진 문장을 만들어 봐.</p>
+        </div>
+
+        <div class="mission-scroll-wrap">
+          <div class="section-label">1. 미션을 골라 봐</div>
+          <div id="mission-list" class="mission-scroll"></div>
+        </div>
+
+        <div id="mission-card"></div>
+
+        <div class="card writer-card">
+          <div class="section-label">3. 내 문장을 써 봐 ✏️</div>
+          <textarea id="sentence-input" rows="3" placeholder="여기에 영어 문장을 써 봐!" aria-label="영어 문장 쓰기" maxlength="300" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+          <div class="writer-actions">
+            <button id="check-btn" class="btn btn-primary btn-big" type="button">문장 확인 받기 🔍</button>
+            <button id="clear-btn" class="btn btn-soft" type="button">지우기</button>
+          </div>
+          <div id="writing-feedback" class="feedback" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- ============ 품사 도우미 탭 ============ -->
+      <section id="tab-helper" class="tab-panel" aria-label="품사 도우미 탭">
+        <div class="section-head">
+          <h2>📚 품사 도우미</h2>
+          <p>명사·동사·형용사·전치사·조사가 무엇인지, 쉬운 비유와 예시로 언제든 다시 볼 수 있어.</p>
+        </div>
+        <div id="helper-root"></div>
+      </section>
+
+      <!-- ============ 보상 탭 ============ -->
+      <section id="tab-rewards" class="tab-panel" aria-label="보상 탭">
+        <div class="section-head">
+          <h2>🏆 내 별과 배지</h2>
+          <p>문장을 완성하고, 단어를 찾아보고, 발음 체크를 하면 별과 배지를 모을 수 있어!</p>
+        </div>
+        <div id="rewards-root"></div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="하단 메뉴">
+      <button class="nav-btn active" data-tab="word" type="button"><span class="nav-emoji" aria-hidden="true">🐣</span><span>단어</span></button>
+      <button class="nav-btn" data-tab="writing" type="button"><span class="nav-emoji" aria-hidden="true">✍️</span><span>라이팅</span></button>
+      <button class="nav-btn" data-tab="helper" type="button"><span class="nav-emoji" aria-hidden="true">📚</span><span>품사 도우미</span></button>
+      <button class="nav-btn" data-tab="rewards" type="button"><span class="nav-emoji" aria-hidden="true">🏆</span><span>보상</span></button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- 설정 모달 -->
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="settings-title">⚙️ 설정</h3>
+        <button id="settings-close" class="icon-btn" type="button" aria-label="설정 닫기">✖</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="ai-key-input">선택: AI API 키 (OpenAI)</label>
+        <input id="ai-key-input" type="password" autocomplete="off" placeholder="sk-... (안 넣어도 모든 기능이 동작해요!)" aria-describedby="ai-key-help">
+        <p id="ai-key-help" class="field-help">내장 단어장(250개+)과 무료 영영사전 API만으로 모든 기능이 100% 동작해요. 키를 넣으면 내장·무료 사전에 없는 단어도 AI가 쉽게 설명해 줘요. 키는 이 기기의 브라우저에만 저장돼요.</p>
+        <button id="save-settings-btn" class="btn btn-primary" type="button">저장하기</button>
+        <hr class="soft-hr">
+        <button id="reset-progress-btn" class="btn btn-danger-soft" type="button">진행 기록 지우기 (별·배지·노트)</button>
+        <p class="field-help">앱 버전 1.0 · <span id="word-count-info"></span></p>
+      </div>
+    </div>
+  </div>
+
+  <script src="words-a.js"></script>
+  <script src="words-b.js"></script>
+  <script src="words-c.js"></script>
+  <script src="content.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
