@@ -387,6 +387,7 @@
       if (key.length > 18) return;
       // lively → lifey, large → largeish 처럼 사전이 만들어 낸 변형은 보여 주지 않습니다
       if (key.indexOf(word) === 0 && key.length - word.length <= 4) return;
+      if (preferBuiltin && !DB[key] && levenshtein(key, word) <= 2) return;
       if (out.indexOf(key) !== -1) return;
       out.push(key);
     });
