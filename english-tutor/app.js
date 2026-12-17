@@ -392,6 +392,10 @@
     });
     if (preferBuiltin) {
       out.sort((a, b) => (DB[a] ? 0 : 1) - (DB[b] ? 0 : 1) || a.length - b.length || a.localeCompare(b));
+      // 내장 단어장에 아이가 바로 이해할 낱말이 2개 이상 있으면 그것만 보여 줍니다
+      // (사전이 함께 주는 어려운 낱말까지 섮이면 카드가 복잡해져서요)
+      const builtin = out.filter((x) => DB[x]);
+      if (builtin.length >= 2) return builtin.slice(0, 5);
     }
     return out.slice(0, 5);
   }
