@@ -47,9 +47,11 @@
     return noun + "s";
   }
 
+  const PLURAL_ONLY = new Set(["shoes", "socks", "pants", "glasses", "people", "clothes"]);
   const NOUN_SINGULAR = new Set();
   POS_SETS.noun.forEach((w) => {
     if (w.indexOf(" ") !== -1) return;
+    if (PLURAL_ONLY.has(w)) return;
     NOUN_SINGULAR.add(w);
     const pl = pluralize(w);
     if (pl !== w) PLURAL_TO_SINGULAR[pl] = w;
@@ -58,7 +60,12 @@
   PLURAL_TO_SINGULAR["people"] = "person";
   PLURAL_TO_SINGULAR["mice"] = "mouse";
   PLURAL_TO_SINGULAR["leaves"] = "leaf";
-  PLURAL_TO_SINGULAR["apples"] = "apple";
+  PLURAL_TO_SINGULAR["shoes"] = "shoe";
+  PLURAL_TO_SINGULAR["socks"] = "sock";
+  PLURAL_TO_SINGULAR["pants"] = "pants";
+  PLURAL_TO_SINGULAR["glasses"] = "glasses";
+  PLURAL_TO_SINGULAR["teeth"] = "tooth";
+  PLURAL_TO_SINGULAR["feet"] = "foot";
 
   const BE_FORMS = ["am", "is", "are", "was", "were", "be", "been", "being"];
   const IRREG_VERBS = {
@@ -514,6 +521,9 @@
       if (isUnknownWord) {
         const phon = document.getElementById("word-phonetic");
         if (phon && data.phonetic) phon.textContent = data.phonetic;
+      } else if (data.phonetic) {
+        const phon = document.getElementById("word-phonetic");
+        if (phon && !phon.textContent) phon.textContent = data.phonetic;
       }
       // AI 키가 있고 "내장·사전 모두 없음"일 때는 여기서 끝내지 않고 AI 설명 시도
       if (isUnknownWord) {
@@ -1090,7 +1100,7 @@
         for (let j = i + 1; j <= i + 2 && j < tokens.length; j++) {
           const cand = tokens[j];
           if (ADJ_SET.has(cand)) continue;
-          if (NOUN_SINGULAR.has(cand) && !UNCOUNTABLE.has(cand)) {
+          if (NOUN_SINGULAR.has(cand) && !UNCOUNTABLE.has(cand) && pluralize(cand) !== cand) {
             add(22, "plural", "하나와 여럿", "🔢", "숫자가 둘 이상이거나 many가 있으면 명사는 어떻게 변했는지 다시 봐 봐. 여러 개면 명사 끝에 무엇을 붙이지?");
           }
           break;
