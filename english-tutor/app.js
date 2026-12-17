@@ -343,28 +343,48 @@
       (extra ? ' <span class="pb-extra">· ' + esc(extra) + "</span>" : "") + "</span>";
   }
 
-  /* 내장 단어장에 맥락이 없거나 사전에서 새로 찾은 단어에 쓰는 품사별 생활 맥락 */
-  const WHERE_FALLBACK = {
-    noun: "가족·친구와 이야기할 때, 사람이나 물건의 이름을 말할 때 자주 써요.",
-    verb: "무엇을 하는지 말할 때 — 학교에서, 집에서, 놀이할 때 자주 써요.",
-    adj: "어떤지 느낌을 말할 때 — 맛이나 생김새, 기분을 이야기할 때 자주 써요.",
-    adv: "어떻게, 얼마나 하는지 말할 때 자주 써요.",
-    prep: "장소나 시간을 말할 때, 어디에 있는지 알려 줄 때 자주 써요.",
-    pron: "이미 이야기한 사람이나 물건을 다시 가리킬 때 써요.",
-    det: "명사 앞에서 어떤 것인지 정해 줄 때 써요.",
-    conj: "두 가지를 이어서 말할 때 써요.",
-    interj: "기분이 확 드러날 때 짧게 외쳐요.",
-    other: "일상 이야기 속에서 자주 만날 수 있어요."
+  /* 구절 아래에 붙는 품사 포인트 한 줄 (한글 상황 설명 대신) */
+  const POS_POINT = {
+    noun: "a·the·my 같은 말이나 동사 뒤에서 이름을 말할 때 써요.",
+    verb: "주어 다음에서 '무엇을 한다'고 말할 때 써요. 명령문에서는 맨 앞에!",
+    adj: "명사 앞이나 be동사 뒤에서 '어떤지'를 꾸며 줄 때 써요.",
+    adv: "동사·형용사 곁에서 '어떻게, 얼마나'를 더할 때 써요.",
+    prep: "명사 앞에 서서 장소·시간·방향을 알려 줄 때 써요.",
+    pron: "이미 나온 사람이나 물건을 다시 가리킬 때 써요.",
+    det: "명사 앞에서 어떤 것인지 콕 정해 줄 때 써요.",
+    conj: "두 가지를 '왜냐하면, 그리고'처럼 이어 줄 때 써요.",
+    interj: "놀람·기쁨·인사를 짧게 외칠 때 써요.",
+    other: ""
   };
-  function whereFor(word, pos) {
+
+  /* 내장 단어장의 품사별 짧은 영어 구절 — window.WORD_WHERE[단어][품사] = [[영어 구절, 짧은 뜻], ...] */
+  function wherePhrases(word, pos) {
     const map = window.WORD_WHERE || {};
-    const key = String(word || "").toLowerCase();
-    if (map[key]) return map[key];
-    return WHERE_FALLBACK[normPos(pos)] || WHERE_FALLBACK.other;
+    const entry = map[String(word || "").toLowerCase()];
+    const list = entry && entry[normPos(pos)];
+    return Array.isArray(list) && list.length ? list : null;
   }
-  function renderWhereBox(word, pos, custom) {
-    const text = custom ? String(custom) : whereFor(word, pos);
-    return '<div class="where-box"><div class="wb-title">📍 어디에서 많이 써요?</div><p class="wb-text">' + esc(text) + "</p></div>";
+  function phraseListHtml(rows) {
+    return '<ul class="wb-phrases">' + rows.map((p) => '' +
+      '<li class="wb-row">' +
+        '<button class="wb-phrase" type="button" data-action="speak" data-word="' + esc(p[0]) + '" data-rate="0.9" aria-label="이 표현 듣기">' +
+          '<span class="wb-en" lang="en">' + esc(p[0]) + '</span><span class="wb-speak" aria-hidden="true">🔊</span>' +
+        '</button>' +
+        (p[1] ? '<span class="wb-ko">' + esc(p[1]) + "</span>" : "") +
+      "</li>").join("") + "</ul>";
+  }
+  /* "어디에서 많이 써요?" — 실제 많이 쓰는 짧은 영어 구절을 보여 줍니다.
+     내장 단어는 품사별 구절, 사전에서 새로 찾은 단어는 사전 예문을 그대로 씁니다.
+     보여 줄 실제 영어 구절이 없으면 상자 자체를 만들지 않습니다(억지 한글 문구 없음). */
+  function renderWhereBox(word, pos, fallbackRows) {
+    const phrases = wherePhrases(word, pos);
+    const rows = phrases || (fallbackRows || []).filter((e) => e && e[0]).slice(0, 3);
+    if (!rows.length) return "";
+    const point = POS_POINT[normPos(pos)] || "";
+    return '<div class="where-box"><div class="wb-title">📍 어디에서 많이 써요?</div>' +
+      phraseListHtml(rows) +
+      (point ? '<p class="wb-point">💡 ' + esc(point) + "</p>" : "") +
+      "</div>";
   }
   function renderExamples(ex) {
     const rows = (ex || []).filter((e) => e && e[0]);
@@ -641,28 +661,48 @@
     return meanings;
   }
 
+  /* 사전 번역문에서 괄호·학술 표현을 걷어 내고 짧은 핵심 뜻만 남깁니다 */
+  function shortKo(ko) {
+    let s = String(ko || "").trim();
+    if (!s) return "";
+    s = s.replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ");
+    s = s.replace(/^[-–—\s]+/, "");
+    s = s.split(/;|·| 또는 | 혹은 | 즉 | 다시 말해 |,\s/)[0];
+    s = s.replace(/\s+/g, " ").trim();
+    s = s.replace(/[.。]+$/, "");
+    if (s.length > 26) {
+      const cut = s.slice(0, 26);
+      const sp = cut.lastIndexOf(" ");
+      s = (sp > 8 ? cut.slice(0, sp) : cut).replace(/[,~\-]+$/, "") + "…";
+    }
+    return s;
+  }
+
   function renderApiCard(word, data, meanings) {
     const senses = meanings.map((m) => {
       const info = posInfo(m.pos);
       const defs = (m.defs || []).slice(0, 2);
-      const hasKo = defs.some((d) => d.ko);
-      const pairHtml = defs.map((d) => '' +
+      const firstKo = defs.map((d) => d.ko).filter(Boolean)[0] || "";
+      const short = shortKo(firstKo);
+      /* 이 품사에 딸린 사전 예문을 그대로 짧은 구절처럼 보여 줍니다 */
+      const exRows = defs.filter((d) => d.example).map((d) => [d.example, d.exampleKo || ""]);
+      const defRows = defs.filter((d) => d.definition).map((d) => '' +
         '<div class="dm-pair">' +
           '<p class="dm-en" lang="en">' + esc(d.definition) + '</p>' +
-          (d.ko ? '<p class="dm-ko">' + esc(d.ko) + '</p>' : "") +
+          (d.ko ? '<p class="dm-ko">' + esc(shortKo(d.ko) || d.ko) + '</p>' : "") +
         '</div>').join("");
-      const exRows = defs.filter((d) => d.example && d.exampleKo).slice(0, 1).map((d) => [d.example, d.exampleKo]);
       return '' +
         '<div class="sense">' +
           '<div class="sense-top">' + posBadgeHtml(m.pos) + '</div>' +
-          (hasKo ? "" : '<p class="sense-fallback">한국어 번역을 만들지 못했어요. 아래 영어 설명을 천천히 읽어 봐! <b>' + esc(info.lab.ko) + '</b> 낱말이야.</p>') +
-          pairHtml +
-          renderWhereBox(word, m.pos) +
-          (exRows.length ? renderExamples(exRows) : "") +
+          (short
+            ? '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' + esc(short) + '</span></div>'
+            : '<p class="sense-fallback">한국어 번역을 만들지 못했어요. 아래 영어 설명을 천천히 읽어 봐! <b>' + esc(info.lab.ko) + '</b> 낱말이야.</p>') +
+          renderWhereBox(word, m.pos, exRows) +
+          (defRows ? '<div class="api-defs"><div class="api-defs-title">📖 사전 영어 설명</div>' + defRows + '</div>' : "") +
         '</div>';
     }).join("");
     return senses +
-      '<div class="dict-src api-note">출처: Free Dictionary API(dictionaryapi.dev)의 영어 설명을 무료 번역(MyMemory)으로 한국어와 함께 보여 줘요. 사전 설명이라 조금 어려울 수 있어요.</div>' +
+      '<div class="dict-src api-note">출처: Free Dictionary API(dictionaryapi.dev)의 영어 설명과 무료 번역(MyMemory)이에요. 뜻은 짧게 줄이고, 사전 예문은 그대로 보여 줘요.</div>' +
       (data.audio ? '<button class="mini-speak dict-audio-btn" type="button" data-action="play-audio" data-url="' + esc(data.audio) + '">🔊 사전 원어민 소리 듣기</button>' : "");
   }
 
@@ -832,7 +872,7 @@
         temperature: 0.4,
         messages: [
           { role: "system", content: "You are a kind English tutor for a 9-year-old Korean student. Reply ONLY with valid JSON, no markdown." },
-          { role: "user", content: 'Explain the English word "' + word + '". Reply in this exact JSON shape: {"pos":"noun|verb|adj|adv|prep|pron|det|conj|interj","ko":"짧은 한국어 뜻","where":"이 단어를 실제 생활에서 어디서 많이 쓰는지 한 문장(한국어, 예: 학교·집·마트·친구랑 놀 때)","use":"초등학생 눈높이의 쓰임 설명 한두 문장(한국어)","tip":"암기 팁 한 문장(한국어)","examples":[["Simple English sentence","한국어 해석"],["Another English sentence","한국어 해석"]]}' }
+          { role: "user", content: 'Explain the English word "' + word + '". Reply in this exact JSON shape: {"pos":"noun|verb|adj|adv|prep|pron|det|conj|interj","ko":"초등학생이 바로 이해하는 짧은 한국어 뜻(5단어 이내)","phrases":[["short English chunk with the word (2-4 words)","짧은 한국어 뜻"],["another short chunk","짧은 한국어 뜻"],["another short chunk","짧은 한국어 뜻"]],"use":"초등학생 눈높이의 쓰임 설명 한두 문장(한국어)","tip":"암기 팁 한 문장(한국어)","examples":[["Simple English sentence","한국어 해석"],["Another English sentence","한국어 해석"]]}. phrases must be real chunks children hear often (like an active kid, stay active), not a situation description.' }
         ]
       })
     });
@@ -842,7 +882,7 @@
     const match = content.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("AI parse error");
     const obj = JSON.parse(match[0]);
-    return { pos: obj.pos || "other", ko: obj.ko || "", where: obj.where || "", use: obj.use || "", tip: obj.tip || "", ex: obj.examples || [] };
+    return { pos: obj.pos || "other", ko: obj.ko || "", phrases: Array.isArray(obj.phrases) ? obj.phrases : [], use: obj.use || "", tip: obj.tip || "", ex: obj.examples || [] };
   }
 
   function renderAIWord(word, sense) {
@@ -851,8 +891,8 @@
       '<div class="sense">' +
         '<div class="sense-top">' + posBadgeHtml(sense.pos) + '</div>' +
         '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' + esc(sense.ko) + '</span></div>' +
-        renderWhereBox(word, sense.pos, sense.where) +
-        renderExamples(sense.ex) +
+        renderWhereBox(word, sense.pos, (sense.phrases && sense.phrases.length ? sense.phrases : sense.ex)) +
+        renderExamples(sense.phrases && sense.phrases.length ? [] : sense.ex) +
         (sense.use ? '<p class="sense-use"><b>📘 쓰임:</b> ' + esc(sense.use) + '</p>' : "") +
         (sense.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span> ' + esc(sense.tip) + '</div>' : "") +
       '</div>' +
@@ -2013,6 +2053,8 @@
     if (qw) qw.innerHTML = quickWordChips(quick);
     const info = $("#word-count-info");
     if (info) info.textContent = "내장 단어 " + HEADWORDS.length + "개";
+    const info2 = $("#word-count-help");
+    if (info2) info2.textContent = String(HEADWORDS.length);
 
     renderHelperQuick();
     renderHelperList();
@@ -2028,7 +2070,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=9").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=10").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
