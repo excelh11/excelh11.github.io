@@ -1,5 +1,5 @@
 /* 영어 튜터 서비스 워커 — 오프라인 앱 껍데기 캐시 */
-const CACHE_NAME = "english-tutor-v2";
+const CACHE_NAME = "english-tutor-v3";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -20,7 +20,13 @@ const APP_SHELL = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => Promise.all(APP_SHELL.map((url) => {
+        const full = new URL(url, self.location.href).href;
+        return fetch(new Request(full, { cache: "reload" })).then((res) => {
+          if (!res.ok) throw new Error("cache failed: " + url);
+          return cache.put(full, res);
+        });
+      })))
       .then(() => self.skipWaiting())
   );
 });
