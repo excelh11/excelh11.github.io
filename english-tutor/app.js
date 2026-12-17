@@ -1420,6 +1420,9 @@
      8. 품사 도우미 UI
      ============================================================ */
   let helperDetailId = null;
+  function emphasize(s) {
+    return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  }
 
   function renderHelperQuick() {
     const wrap = $("#helper-quick");
@@ -1451,10 +1454,10 @@
       '<div class="helper-hero">' +
         '<div class="hh-top"><span class="hh-emoji" aria-hidden="true">' + g.emoji + '</span><div><h3>' + esc(g.title) + '</h3><span class="hh-en">' + esc(g.en) + "</span></div></div>" +
         '<div class="hh-oneline">' + esc(g.oneLine) + "</div>" +
-        '<div class="hh-metaphor">' + esc(g.metaphor) + "</div>" +
+        '<div class="hh-metaphor">' + emphasize(g.metaphor) + "</div>" +
       "</div>";
     (g.points || []).forEach((p) => {
-      html += '<div class="helper-section"><h4>📌 ' + esc(p.h) + "</h4><ul>" + p.items.map((it) => "<li>" + esc(it).replace(/&quot;/g, '"') + "</li>").join("") + "</ul></div>";
+      html += '<div class="helper-section"><h4>📌 ' + esc(p.h) + "</h4><ul>" + p.items.map((it) => "<li>" + emphasize(it) + "</li>").join("") + "</ul></div>";
     });
     html += '<div class="helper-section"><h4>✏️ 예시로 보기</h4><ul class="helper-ex">' + g.examples.map((e) =>
       '<li><span class="he-en" lang="en">' + esc(e[0]) + '</span><span class="he-ko">' + esc(e[1]) + "</span></li>"
@@ -1605,7 +1608,6 @@
       resetAttempt();
       $("#sentence-input").focus();
     });
-    $("#sentence-input").addEventListener("input", () => { resetAttempt(); });
     $("#writing-feedback").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action],[data-step],[data-helper-link]");
       if (!btn) return;
@@ -1709,7 +1711,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=3").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=4").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -1728,6 +1730,7 @@
     analyzeSentence: analyzeSentence,
     handleLookup: handleLookup,
     lookup: function (w) { handleLookup(w); return document.getElementById("word-result").innerText; },
+    simulatePronResult: function (target, alts) { showPronunciationResult(target, alts); },
     wordCount: HEADWORDS.length,
     pluralize: pluralize,
     state: function () { return state; }
