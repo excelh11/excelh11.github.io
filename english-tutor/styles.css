@@ -327,14 +327,12 @@ main { padding-top: 4px; }
   padding: 4px 10px; font-size: 0.8rem; font-weight: 800; margin-top: 5px; min-height: 34px;
 }
 
-/* 품사 라벨 · 한글 설명 · 뜻 · 어디서 쓰는지 · 예시 순서 */
+/* 품사 라벨 — '명사 (noun · 이름: 사람·사물·장소)' 짧은 콸호 표기를 카드마다 반복 */
+.pos-badge { max-width: 100%; flex-wrap: wrap; line-height: 1.35; font-size: 0.86rem; }
 .pos-badge b { font-weight: 900; }
-.pos-badge .pb-en { font-weight: 700; opacity: 0.72; font-size: 0.92em; }
-.pos-gloss {
-  display: flex; gap: 6px; align-items: flex-start;
-  margin: 2px 0 9px; font-size: 0.9rem; line-height: 1.5; color: #46527c;
-}
-.pos-gloss .pg-arrow { color: #a4aecd; font-weight: 900; line-height: 1.4; }
+.pos-badge .pb-paren { font-weight: 700; font-size: 0.95em; opacity: 0.9; }
+.pos-badge .pb-en { font-style: italic; font-weight: 700; }
+.pos-badge .pb-extra { font-weight: 700; opacity: 0.85; font-size: 0.92em; }
 .sense-meaning { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 0 0 9px; }
 .sm-label {
   background: #eef1ff; color: #35448a; font-weight: 900; font-size: 0.76rem;
@@ -398,22 +396,28 @@ main { padding-top: 4px; }
   padding: 2px 8px; font-weight: 800; margin: 2px 0 6px;
 }
 
-/* 추가 사전 정보 */
-.dict-extra {
+/* 온라인 영영사전 — 품사 라벨 아래에 영어 정의 + 한국어 번역을 나란히 */
+.online-dict {
   background: #f8f9ff;
   border: 2px solid #e3e7ff;
   border-radius: var(--radius);
   padding: 14px;
-  margin-top: 10px;
+  margin: 10px 16px 16px;
 }
-.dict-extra h4 { margin: 0 0 6px; font-size: 1rem; }
-.dict-extra .dict-src { font-size: 0.78rem; color: var(--ink-soft); margin-bottom: 8px; }
-.dict-meaning { margin-bottom: 9px; }
-.dict-meaning .dm-pos { font-weight: 900; color: #35448a; margin-right: 5px; }
-.dict-meaning p { margin: 3px 0; font-size: 0.92rem; color: #333c61; }
-.dict-meaning .dm-ex { color: var(--ink-soft); font-style: italic; }
+.online-dict .od-title { font-weight: 900; color: #26356c; font-size: 1rem; }
+.online-dict .od-sub { font-weight: 800; color: #4a5a96; }
+.online-dict .od-src { font-size: 0.74rem; line-height: 1.45; color: var(--ink-soft); margin: 4px 0 10px; }
+.dm-meaning { padding-top: 10px; margin-top: 8px; border-top: 1px dashed #dfe4f8; }
+.dm-meaning:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+.dm-pos-row { margin-bottom: 6px; }
+.dm-pair { margin-bottom: 6px; }
+.dm-en { margin: 0 0 2px; font-size: 0.92rem; line-height: 1.55; color: #46527c; font-weight: 600; }
+.dm-ko { margin: 0 0 4px; font-size: 1rem; line-height: 1.6; font-weight: 800; color: #1f2a55; }
+.dm-ko-none { font-size: 0.88rem; font-weight: 700; color: var(--ink-soft); }
+.dm-ex { margin: 6px 0 1px; font-size: 0.88rem; font-style: italic; color: #46527c; }
+.dm-ex-ko { margin: 0; font-size: 0.88rem; color: var(--ink-soft); }
 .dict-loading { font-size: 0.88rem; color: var(--ink-soft); padding: 8px 4px; }
-.dict-audio-btn { margin-top: 4px; }
+.dict-audio-btn { margin-top: 8px; }
 
 .helper-strip { padding: 14px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }

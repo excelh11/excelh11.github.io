@@ -241,16 +241,17 @@
     other: "품사를 아직 모르는 낱말이에요."
   };
 
+  /* 품사 라벨 — short는 '명사 (noun · 이름: 사람·사물·장소)'처럼 괄호 안에 늘 반복해 보여 주는 짧은 표기 */
   window.POS_LABELS = {
-    noun: { ko: "명사", en: "Noun", emoji: "🏷️" },
-    verb: { ko: "동사", en: "Verb", emoji: "🏃" },
-    adj: { ko: "형용사", en: "Adjective", emoji: "🎨" },
-    adv: { ko: "부사", en: "Adverb", emoji: "🧂" },
-    prep: { ko: "전치사", en: "Preposition", emoji: "🗺️" },
-    pron: { ko: "대명사", en: "Pronoun", emoji: "🙋" },
-    det: { ko: "한정사", en: "Determiner", emoji: "🎩" },
-    conj: { ko: "접속사", en: "Conjunction", emoji: "🔗" },
-    interj: { ko: "감탄사", en: "Interjection", emoji: "💬" },
-    other: { ko: "낱말", en: "Word", emoji: "📘" }
+    noun: { ko: "명사", en: "Noun", emoji: "🏷️", short: "이름: 사람·사물·장소" },
+    verb: { ko: "동사", en: "Verb", emoji: "🏃", short: "행동·움직임" },
+    adj: { ko: "형용사", en: "Adjective", emoji: "🎨", short: "모습·상태 꾸밈" },
+    adv: { ko: "부사", en: "Adverb", emoji: "🧂", short: "언제·어디·어떻게" },
+    prep: { ko: "전치사·조사", en: "Preposition", emoji: "🗺️", short: "~에, ~에서, ~로" },
+    pron: { ko: "대명사", en: "Pronoun", emoji: "🙋", short: "이름 대신 부름" },
+    det: { ko: "한정사", en: "Determiner", emoji: "🎩", short: "명사 앞에서 정해 줌" },
+    conj: { ko: "접속사", en: "Conjunction", emoji: "🔗", short: "말과 말을 이어 줌" },
+    interj: { ko: "감탄사", en: "Interjection", emoji: "💬", short: "느낌·소리" },
+    other: { ko: "낱말", en: "Word", emoji: "📘", short: "" }
   };
 })();
