@@ -1,5 +1,5 @@
 /* 영어 튜터 서비스 워커 — 오프라인 앱 껍데기 캐시 */
-const CACHE_NAME = "english-tutor-v11";
+const CACHE_NAME = "english-tutor-v12";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,6 +11,7 @@ const APP_SHELL = [
   "./words-e.js",
   "./words-f.js",
   "./where.js",
+  "./rel.js",
   "./content.js",
   "./app.js",
   "./manifest.json",
