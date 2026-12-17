@@ -426,13 +426,13 @@
   }
 
   function renderDBResult(word, senses, lemmaNote) {
-    const badges = senses.map((s) => posBadgeHtml(s.pos)).join("");
+    const badges = senses.length > 1 ? senses.map((s) => posBadgeHtml(s.pos)).join("") : "";
     const head = '' +
       '<div class="word-head">' +
         '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
           '<span class="word-phonetic" id="word-phonetic"></span></div>' +
         (lemmaNote ? '<span class="lemma-note">' + esc(lemmaNote) + '</span>' : "") +
-        '<div class="word-badges">' + badges + '</div>' +
+        (badges ? '<div class="word-badges">' + badges + "</div>" : "") +
         '<div class="word-tools">' +
           '<button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.9">🔊 원어민 발음 듣기</button>' +
           '<button class="btn btn-soft btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.55">🐢 천천히 듣기</button>' +
@@ -627,10 +627,10 @@
   async function translateMeanings(meanings) {
     const items = [];
     meanings.forEach((m) => {
-      m.defs = (m.defs || []).slice(0, 1);
+      m.defs = (m.defs || []).slice(0, 2);
       m.defs.forEach((d) => {
         if (d.definition) items.push({ kind: "def", d: d, text: d.definition });
-        if (d.example) items.push({ kind: "ex", d: d, text: d.example });
+        if (d.example && !m._exUsed) { m._exUsed = true; items.push({ kind: "ex", d: d, text: d.example }); }
       });
     });
     if (!items.length) return meanings;
@@ -646,15 +646,15 @@
     const senses = meanings.map((m) => {
       const info = posInfo(m.pos);
       const defs = m.defs || [];
-      const koDefs = defs.map((d) => d.ko).filter(Boolean);
+      const koDefs = defs.map((d) => d.ko).filter(Boolean).sort((a, b) => a.length - b.length);
       const enDefs = defs.map((d) => d.definition).filter(Boolean);
-      const exRows = defs.filter((d) => d.example && d.exampleKo).map((d) => [d.example, d.exampleKo]);
+      const exRows = defs.filter((d) => d.example && d.exampleKo).slice(0, 1).map((d) => [d.example, d.exampleKo]);
       return '' +
         '<div class="sense">' +
           '<div class="sense-top">' + posBadgeHtml(m.pos) + '</div>' +
           posGlossHtml(m.pos) +
           '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' +
-            (koDefs.length ? esc(koDefs.join(" / ")) : "한국어 뜻을 만들지 못했어요") + '</span></div>' +
+            (koDefs.length ? esc(koDefs[0]) : "한국어 뜻을 만들지 못했어요") + '</span></div>' +
           (koDefs.length ? "" : '<p class="sense-fallback">이 낱말은 <b>' + esc(info.lab.ko) + '</b>예요. ' + esc(info.gloss) + '</p>') +
           renderWhereBox(word, m.pos) +
           (exRows.length ? renderExamples(exRows) : "") +
@@ -1880,7 +1880,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=5").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=6").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
