@@ -56,3 +56,7 @@ bundle exec jekyll serve
 ```
 
 또는 GitHub에 push하면 GitHub Pages가 자동으로 빌드합니다(`main` 브랜치 루트).
+
+## 함께 있는 웹 앱
+
+`english-tutor/` — 아이용 영어 단어·라이팅 튜터 앱입니다. 블로그 글과는 별개로 동작하는 독립 정적 웹 앱이며 https://excelh11.github.io/english-tutor/ 에서 열립니다.
