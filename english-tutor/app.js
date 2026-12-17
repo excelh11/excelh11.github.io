@@ -377,7 +377,7 @@
     return String(senses[0].ko || "").split(",")[0].trim();
   }
 
-  /* 같은 낱말·너무 긴 구절은 빼고, 중복을 지우고, 최대 5개 */
+  /* 같은 낱말·너무 긴 구절·철자만 바뀐 형태(-s·-ing·-ish 등)는 빼고, 중복을 지우고, 최대 5개 */
   function tidyRelated(list, word, preferBuiltin) {
     const out = [];
     (list || []).forEach((x) => {
@@ -385,6 +385,8 @@
       if (!key || key === word) return;
       if (key.split(" ").length > 2) return;
       if (key.length > 18) return;
+      // lively → lifey, large → largeish 처럼 사전이 만들어 낸 변형은 보여 주지 않습니다
+      if (key.indexOf(word) === 0 && key.length - word.length <= 4) return;
       if (out.indexOf(key) !== -1) return;
       out.push(key);
     });
@@ -2264,7 +2266,7 @@
     wordCount: HEADWORDS.length,
     pluralize: pluralize,
     relEntry: relEntry,
-    relBox: function (w, pos) { return relBoxHtml(w, pos); },
+    relBox: function (w, pos, syn, ant) { return relBoxHtml(w, pos, syn, ant); },
     state: function () { return state; }
   };
 })();
