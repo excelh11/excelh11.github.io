@@ -447,7 +447,7 @@
         renderWhereBox(word, s.pos) +
         renderExamples(s.ex) +
         (s.use ? '<p class="sense-use"><b>📘 문장에서는 이렇게 써요:</b> ' + esc(s.use) + '</p>' : "") +
-        (s.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span>' + esc(s.tip) + '</div>' : "") +
+        (s.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span> ' + esc(s.tip) + '</div>' : "") +
       '</div>'
     ).join("");
 
@@ -649,12 +649,12 @@
       const koDefs = defs.map((d) => d.ko).filter(Boolean).sort((a, b) => a.length - b.length);
       const enDefs = defs.map((d) => d.definition).filter(Boolean);
       const exRows = defs.filter((d) => d.example && d.exampleKo).slice(0, 1).map((d) => [d.example, d.exampleKo]);
+      const defText = koDefs.length ? koDefs[0] : "한국어 뜻을 만들지 못했어요";
       return '' +
         '<div class="sense">' +
           '<div class="sense-top">' + posBadgeHtml(m.pos) + '</div>' +
           posGlossHtml(m.pos) +
-          '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' +
-            (koDefs.length ? esc(koDefs[0]) : "한국어 뜻을 만들지 못했어요") + '</span></div>' +
+          '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="' + (defText.length > 22 ? "sense-def" : "sense-ko") + '">' + esc(defText) + '</span></div>' +
           (koDefs.length ? "" : '<p class="sense-fallback">이 낱말은 <b>' + esc(info.lab.ko) + '</b>예요. ' + esc(info.gloss) + '</p>') +
           renderWhereBox(word, m.pos) +
           (exRows.length ? renderExamples(exRows) : "") +
@@ -803,7 +803,7 @@
         renderWhereBox(word, sense.pos, sense.where) +
         renderExamples(sense.ex) +
         (sense.use ? '<p class="sense-use"><b>📘 문장에서는 이렇게 써요:</b> ' + esc(sense.use) + '</p>' : "") +
-        (sense.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span>' + esc(sense.tip) + '</div>' : "") +
+        (sense.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span> ' + esc(sense.tip) + '</div>' : "") +
       '</div>' +
       '<div class="dict-src api-note">🤖 설정에 입력한 AI 키로 만든 설명이에요. 꼭 한 번 더 확인해 봐!</div>';
     if (list) list.innerHTML = html;
@@ -1880,7 +1880,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=6").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=7").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
