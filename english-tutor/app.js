@@ -916,26 +916,58 @@
     } catch (e) { toast("소리를 재생하지 못했어요."); }
   }
 
-  /* 마이크 인식 */
-  let recognizer = null;
-  let recognizerMode = null; // 'input' | 'pron'
+  /* 마이크 인식 — 누를 때마다 이전 세션을 정리하고 새 인식 세션을 시작합니다.
+     - 첫 단어를 찾은 뒤 입력창에 글이 남아 있어도, 마이크를 다시 누르면 새 단어로 덮어쓰고 바로 검색합니다.
+     - 결과·오류·종료가 어떤 순서로 와도(또는 끝 이벤트가 아예 오지 않아도) 버튼 상태가 꼬이지 않습니다.
+     - 단어 검색 마이크와 발음 체크 마이크는 같은 인식기를 공유하되, 한쪽을 누르면 다른 쪽 상태를 항상 정리합니다. */
+  let recognizer = null;       // 지금 살아 있는 인식 인스턴스
+  let recognizerMode = null;   // 'input' | 'pron'
+  let recSession = 0;          // 이전 인식의 늦은 이벤트를 무시하기 위한 세션 번호
   let pronTarget = "";
 
   function setMicListening(mode, on) {
-    const status = $("#word-mic-status");
-    const micBtn = $("#word-mic-btn");
     if (mode === "input") {
-      if (micBtn) micBtn.classList.toggle("listening", on);
+      const status = $("#word-mic-status");
+      const micBtn = $("#word-mic-btn");
+      if (micBtn) {
+        micBtn.classList.toggle("listening", on);
+        micBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      }
       if (status) {
         status.classList.toggle("hidden", !on);
         status.textContent = on ? "🎤 듣고 있어… 영어 단어를 말해 봐!" : "";
       }
+    } else if (mode === "pron") {
+      $$('[data-action="pron-check"]').forEach((btn) => btn.classList.toggle("listening", on));
+      const pronBtn = $('#pron-panel button[data-action="pron-check"]');
+      if (pronBtn) pronBtn.textContent = on ? "🎤 듣고 있어… 말해 봐!" : "🎤 내 발음 체크";
     }
-    const pronBtn = document.querySelector('[data-action="pron-check"]');
-    if (pronBtn) {
-      pronBtn.classList.toggle("listening", on && mode === "pron");
-      pronBtn.textContent = on && mode === "pron" ? "🎤 듣고 있어… 말해 봐!" : "🎤 내 발음 체크";
-    }
+  }
+
+  function resetMicUi() {
+    setMicListening("input", false);
+    setMicListening("pron", false);
+  }
+
+  /* 이전 인식 인스턴스의 핸들러를 떼어 낸 뒤 중단합니다. 늦게 도착하는 이벤트가 새 세션 상태를 건드리지 않게 합니다. */
+  function disposeRecognizer() {
+    const old = recognizer;
+    recognizer = null;
+    recognizerMode = null;
+    if (!old) return false;
+    try {
+      old.onstart = null;
+      old.onresult = null;
+      old.onerror = null;
+      old.onend = null;
+      old.onnomatch = null;
+      old.onaudiostart = null;
+      old.onaudioend = null;
+      old.onspeechstart = null;
+      old.onspeechend = null;
+    } catch (e) { /* ignore */ }
+    try { old.abort(); } catch (e) { /* ignore */ }
+    return true;
   }
 
   function recognitionSupported() {
@@ -948,63 +980,124 @@
       toast("이 브라우저에서는 마이크 말하기를 지원하지 않아요. 직접 입력해 봐! (Chrome·Safari 최신 버전에서 잘 돼요)");
       return;
     }
-    if (recognizer) { try { recognizer.abort(); } catch (e) { /* ignore */ } recognizer = null; }
+
+    // 1) 이전 인식(단어 검색이든 발음 체크든)이 남아 있으면 정리하고, 두 마이크 표시를 모두 초기화합니다
+    const restarted = disposeRecognizer();
+    resetMicUi();
+
+    // 2) 새 세션 — 이전 단어가 입력창에 남아 있어도 새 단어로 덮어쓸 수 있게 입력창을 비우고 "듣고 있어요" 표시를 켭니다
+    const session = ++recSession;
     recognizerMode = mode;
     pronTarget = targetWord || "";
-    let rec;
-    try { rec = new SR(); } catch (e) { toast("마이크를 시작하지 못했어요."); return; }
-    recognizer = rec;
-    rec.lang = "en-US";
-    rec.interimResults = false;
-    rec.maxAlternatives = 5;
-    rec.continuous = false;
 
-    rec.onstart = () => setMicListening(mode, true);
-    rec.onresult = (event) => {
+    if (mode === "input") {
+      const input = $("#word-input");
+      if (input) input.value = "";
+      hideBlockMessage();
+      setMicListening("input", true);
+    } else if (mode === "pron") {
+      setMicListening("pron", true);
+    }
+
+    let tries = 0;
+    const begin = () => {
+      if (session !== recSession) return; // 그사이 다른 마이크를 눌렀으면 시작하지 않습니다
+      let rec;
+      try { rec = new SR(); } catch (e) {
+        if (session === recSession) { resetMicUi(); recognizerMode = null; }
+        toast("마이크를 시작하지 못했어요. 다시 한번 눌러 봐!");
+        return;
+      }
+      recognizer = rec;
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 5;
+      rec.continuous = false;
+
+      let gotResult = false;
+      const isCurrent = () => session === recSession && recognizer === rec;
+
+      rec.onstart = () => {
+        if (!isCurrent()) return;
+        setMicListening(mode, true);
+      };
+
+      rec.onresult = (event) => {
+        if (!isCurrent()) return;
+        try {
+          const results = event && event.results && event.results[0];
+          const alts = [];
+          if (results) {
+            for (let i = 0; i < results.length; i++) {
+              const tr = (results[i] && results[i].transcript) || "";
+              if (tr.trim()) alts.push(tr.trim());
+            }
+          }
+          if (!alts.length) return;
+          gotResult = true;
+          try { rec.stop(); } catch (e) { /* ignore */ }
+          setMicListening(mode, false);
+          if (mode === "input") {
+            const spoken = alts[0].replace(/[.,!?;:]+$/g, "").trim();
+            const input = $("#word-input");
+            if (input) input.value = spoken; // 이전 단어를 새 단어로 교체
+            handleLookup(spoken);            // 바로 검색까지 실행
+          } else if (mode === "pron") {
+            showPronunciationResult(pronTarget, alts);
+          }
+        } catch (e) { /* ignore */ }
+      };
+
+      rec.onnomatch = () => {
+        if (!isCurrent()) return;
+        setMicListening(mode, false);
+        if (!gotResult) toast("말한 내용을 단어로 알아듣지 못했어요. 다시 한번 말해 볼까?");
+      };
+
+      rec.onerror = (event) => {
+        if (!isCurrent()) return;
+        const code = event && event.error;
+        setMicListening(mode, false);
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          toast("마이크 권한이 필요해요. 브라우저 주소창 옆에서 마이크를 허용해 줘!");
+        } else if (code === "no-speech") {
+          toast("소리가 잘 안 들렸어. 조금 더 크고 또렷하게 말해 볼까?");
+        } else if (code === "network") {
+          toast("마이크 인식은 인터넷 연결이 필요해요.");
+        } else if (code === "audio-capture") {
+          toast("마이크를 찾지 못했어요. 마이크가 연결돼 있는지 확인해 봐!");
+        } else if (code !== "aborted") {
+          toast("잘 듣지 못했어요. 다시 한번 말해 볼까?");
+        }
+      };
+
+      rec.onend = () => {
+        if (session !== recSession || recognizer !== rec) return;
+        recognizer = null;
+        recognizerMode = null;
+        setMicListening(mode, false);
+      };
+
+      tries += 1;
       try {
-        const results = event.results[0];
-        const alts = [];
-        for (let i = 0; i < results.length; i++) {
-          const tr = results[i].transcript || "";
-          if (tr.trim()) alts.push(tr.trim());
+        rec.start();
+      } catch (e) {
+        // 이전 세션의 오디오가 아직 정리되지 않아 바로 시작하지 못한 경우(iOS Safari 등) 잠깐 뒤 새 인스턴스로 한 번 더 시도합니다
+        if (recognizer === rec) recognizer = null;
+        if (session === recSession && tries < 2) {
+          setTimeout(() => { if (session === recSession) begin(); }, 150);
+        } else if (session === recSession) {
+          resetMicUi();
+          recognizerMode = null;
+          toast("마이크를 시작하지 못했어요. 다시 한번 눌러 봐!");
         }
-        if (!alts.length) return;
-        if (miture_guard()) return;
-        if (mode === "input") {
-          let spoken = alts[0].replace(/[.,!?;:]+$/g, "").trim();
-          const input = $("#word-input");
-          if (input) input.value = spoken;
-          setMicListening("input", false);
-          handleLookup(spoken);
-        } else if (mode === "pron") {
-          showPronunciationResult(pronTarget, alts);
-        }
-      } catch (e) { /* ignore */ }
-    };
-    rec.onerror = (event) => {
-      const code = event && event.error;
-      setMicListening(mode, false);
-      if (code === "not-allowed" || code === "service-not-allowed") {
-        toast("마이크 권한이 필요해요. 브라우저 주소창 옆에서 마이크를 허용해 줘!");
-      } else if (code === "no-speech") {
-        toast("소리가 잘 안 들렸어. 조금 더 크고 또렷하게 말해 볼까?");
-      } else if (code === "network") {
-        toast("마이크 인식은 인터넷 연결이 필요해요.");
-      } else if (code === "audio-capture") {
-        toast("마이크를 찾지 못했어요. 마이크가 연결돼 있는지 확인해 봐!");
-      } else if (code !== "aborted") {
-        toast("잘 듣지 못했어요. 다시 한번 말해 볼까?");
       }
     };
-    rec.onend = () => {
-      setMicListening(mode, false);
-      if (recognizer === rec) recognizer = null;
-    };
-    try { rec.start(); } catch (e) { toast("마이크를 시작하지 못했어요."); }
-  }
 
-  // 안전장치(오타 방지용 이름이지만 실제로는 항상 false)
-  function miture_guard() { return false; }
+    // 이전 인식을 중단한 직후에는 기기가 오디오를 정리할 아주 짧은 틈을 줍니다 (단어 검색 첫 호출은 바로 시작)
+    if (restarted) setTimeout(begin, 60);
+    else begin();
+  }
 
   /* 발음 평가 — 한국어 화자 초등학생 맞춤 피드백 */
   function evaluatePronunciation(target, heardAlternatives) {
@@ -1935,7 +2028,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=8").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=9").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
