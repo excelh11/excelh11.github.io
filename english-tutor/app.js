@@ -765,14 +765,14 @@
         '<div class="dm-meaning">' +
           '<div class="dm-pos-row">' + posBadgeHtml(m.pos) + '</div>' +
           (d.definition ? '<p class="dm-en" lang="en">' + esc(d.definition) + '</p>' : "") +
-          (d.ko ? '<p class="dm-ko">' + esc(d.ko) + '</p>' : '<p class="dm-ko dm-ko-none">한국어 번역을 만들지 못했어요.</p>') +
+          (d.ko ? '<p class="dm-ko">' + esc(shortKo(d.ko) || d.ko) + '</p>' : '<p class="dm-ko dm-ko-none">한국어 번역을 만들지 못했어요.</p>') +
           (d.example && d.exampleKo ? '<p class="dm-ex" lang="en">' + esc(d.example) + '</p>' : "") +
           (d.exampleKo ? '<p class="dm-ex-ko">' + esc(d.exampleKo) + '</p>' : "") +
         '</div>';
     }).join("");
     return '<div class="online-dict" id="dict-extra">' +
       '<div class="od-title">📖 온라인 영영사전 <span class="od-sub">(영어 + 한국어)</span></div>' +
-      '<div class="od-src">Free Dictionary API의 영어 설명과 무료 번역(MyMemory)의 한국어 뜻이에요. 사전 설명이라 조금 어려울 수 있어요.</div>' +
+      '<div class="od-src">Free Dictionary API의 영어 설명과 무료 번역(MyMemory)의 한국어 뜻을 짧게 줄여서 보여 줘요.</div>' +
       rows +
       (data.audio ? '<button class="mini-speak dict-audio-btn" type="button" data-action="play-audio" data-url="' + esc(data.audio) + '">🔊 사전 원어민 소리 듣기</button>' : "") +
       '</div>';
