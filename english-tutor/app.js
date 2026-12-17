@@ -308,9 +308,72 @@
     return null;
   }
 
+  /* 품사 이름 + 한글 설명 — 내장 단어카드와 사전 결과카드에서 같이 씁니다. */
+  const POS_GLOSS = window.POS_GLOSS || {};
+  const POS_ALIAS = {
+    noun: "noun", "proper noun": "noun", noun_phrase: "noun",
+    verb: "verb", "verb phrase": "verb",
+    adjective: "adj", adj: "adj",
+    adverb: "adv", adv: "adv",
+    preposition: "prep", prep: "prep", particle: "prep",
+    pronoun: "pron", pron: "pron",
+    determiner: "det", det: "det", article: "det",
+    conjunction: "conj", conj: "conj",
+    interjection: "interj", interj: "interj", exclamation: "interj",
+    numeral: "other", number: "other"
+  };
+  function normPos(pos) {
+    const key = String(pos || "").toLowerCase().trim();
+    return POS_ALIAS[key] || "other";
+  }
+  function posInfo(pos) {
+    const key = normPos(pos);
+    return { key: key, lab: POS_LABELS[key] || POS_LABELS.other, gloss: POS_GLOSS[key] || POS_GLOSS.other || "" };
+  }
   function posBadgeHtml(pos, extra) {
-    const label = POS_LABELS[pos] || POS_LABELS.other;
-    return '<span class="pos-badge pos-' + esc(pos || "other") + '">' + label.emoji + " " + esc(label.ko) + (extra ? " · " + esc(extra) : "") + "</span>";
+    const info = posInfo(pos);
+    const en = String(info.lab.en || "").toLowerCase();
+    return '<span class="pos-badge pos-' + esc(info.key) + '">' + info.lab.emoji + " <b>" + esc(info.lab.ko) + "</b>" +
+      (en && info.key !== "other" ? ' <span class="pb-en">(' + esc(en) + ")</span>" : "") +
+      (extra ? " · " + esc(extra) : "") + "</span>";
+  }
+  function posGlossHtml(pos) {
+    const info = posInfo(pos);
+    if (!info.gloss) return "";
+    return '<p class="pos-gloss"><span class="pg-arrow" aria-hidden="true">└</span><span>' + esc(info.gloss) + "</span></p>";
+  }
+
+  /* 내장 단어장에 맥락이 없거나 사전에서 새로 찾은 단어에 쓰는 품사별 생활 맥락 */
+  const WHERE_FALLBACK = {
+    noun: "가족·친구와 이야기할 때, 사람이나 물건의 이름을 말할 때 자주 써요.",
+    verb: "무엇을 하는지 말할 때 — 학교에서, 집에서, 놀이할 때 자주 써요.",
+    adj: "어떤지 느낌을 말할 때 — 맛이나 생김새, 기분을 이야기할 때 자주 써요.",
+    adv: "어떻게, 얼마나 하는지 말할 때 자주 써요.",
+    prep: "장소나 시간을 말할 때, 어디에 있는지 알려 줄 때 자주 써요.",
+    pron: "이미 이야기한 사람이나 물건을 다시 가리킬 때 써요.",
+    det: "명사 앞에서 어떤 것인지 정해 줄 때 써요.",
+    conj: "두 가지를 이어서 말할 때 써요.",
+    interj: "기분이 확 드러날 때 짧게 외쳐요.",
+    other: "일상 이야기 속에서 자주 만날 수 있어요."
+  };
+  function whereFor(word, pos) {
+    const map = window.WORD_WHERE || {};
+    const key = String(word || "").toLowerCase();
+    if (map[key]) return map[key];
+    return WHERE_FALLBACK[normPos(pos)] || WHERE_FALLBACK.other;
+  }
+  function renderWhereBox(word, pos, custom) {
+    const text = custom ? String(custom) : whereFor(word, pos);
+    return '<div class="where-box"><div class="wb-title">📍 어디에서 많이 써요?</div><p class="wb-text">' + esc(text) + "</p></div>";
+  }
+  function renderExamples(ex) {
+    const rows = (ex || []).filter((e) => e && e[0]);
+    if (!rows.length) return "";
+    return '<div class="ex-box"><div class="ex-title">🗣️ 예시</div><ul class="examples">' +
+      rows.map((e) => '<li><div class="ex-row"><span class="example-en" lang="en">' + esc(e[0]) + "</span>" +
+        '<button class="mini-speak" type="button" data-action="speak" data-word="' + esc(e[0]) + '" data-rate="0.9" aria-label="예문 듣기">🔊 듣기</button></div>' +
+        (e[1] ? '<span class="example-ko">' + esc(e[1]) + "</span>" : "") + "</li>").join("") +
+      "</ul></div>";
   }
 
   function getPronunciationTips(word) {
@@ -363,39 +426,36 @@
   }
 
   function renderDBResult(word, senses, lemmaNote) {
-    const first = senses[0];
     const badges = senses.map((s) => posBadgeHtml(s.pos)).join("");
-    let html = '' +
-      '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' +
-        '<div class="word-head">' +
-          '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
-            '<span class="word-phonetic" id="word-phonetic"></span></div>' +
-          (lemmaNote ? '<span class="lemma-note">' + esc(lemmaNote) + '</span>' : "") +
-          '<div class="word-badges">' + badges + '</div>' +
-          '<div class="word-tools">' +
-            '<button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.9">🔊 원어민 발음 듣기</button>' +
-            '<button class="btn btn-soft btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.55">🐢 천천히 듣기</button>' +
-          '</div>' +
+    const head = '' +
+      '<div class="word-head">' +
+        '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
+          '<span class="word-phonetic" id="word-phonetic"></span></div>' +
+        (lemmaNote ? '<span class="lemma-note">' + esc(lemmaNote) + '</span>' : "") +
+        '<div class="word-badges">' + badges + '</div>' +
+        '<div class="word-tools">' +
+          '<button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.9">🔊 원어민 발음 듣기</button>' +
+          '<button class="btn btn-soft btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.55">🐢 천천히 듣기</button>' +
         '</div>' +
-        '<div class="sense-list">' +
-          senses.map((s, idx) => {
-            const lab = POS_LABELS[s.pos] || POS_LABELS.other;
-            return '' +
-              '<div class="sense">' +
-                '<div class="sense-top">' + posBadgeHtml(s.pos) + '<span class="sense-ko">' + esc(s.ko) + '</span></div>' +
-                '<p class="sense-use"><b>' + esc(lab.ko) + '는 이럴 때 써요:</b> ' + esc(s.use) + '</p>' +
-                '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span>' + esc(s.tip) + '</div>' +
-                (s.ex && s.ex.length ? '<ul class="examples">' + s.ex.map((e) =>
-                  '<li><span class="example-en" lang="en">' + esc(e[0]) + '</span><span class="example-ko">' + esc(e[1]) + '</span>' +
-                  '<button class="mini-speak" type="button" data-action="speak" data-word="' + esc(e[0]) + '" data-rate="0.9">🔊 듣기</button></li>'
-                ).join("") + '</ul>' : "") +
-              '</div>';
-          }).join("") +
-        '</div>' +
-        renderPronPanel(word) +
-        '<div id="dict-extra" class="dict-loading">📡 온라인 사전에서 더 찾아보는 중…</div>' +
       '</div>';
-    return html;
+
+    const senseHtml = senses.map((s) => '' +
+      '<div class="sense">' +
+        '<div class="sense-top">' + posBadgeHtml(s.pos) + '</div>' +
+        posGlossHtml(s.pos) +
+        '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' + esc(s.ko) + '</span></div>' +
+        renderWhereBox(word, s.pos) +
+        renderExamples(s.ex) +
+        (s.use ? '<p class="sense-use"><b>📘 문장에서는 이렇게 써요:</b> ' + esc(s.use) + '</p>' : "") +
+        (s.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span>' + esc(s.tip) + '</div>' : "") +
+      '</div>'
+    ).join("");
+
+    return '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' + head +
+      '<div class="sense-list">' + senseHtml + '</div>' +
+      renderPronPanel(word) +
+      '<div class="word-foot" id="dict-extra"><span class="dict-loading">🔉 사전 발음 소리를 확인하는 중…</span></div>' +
+      '</div>';
   }
 
   function markLookup(word) {
@@ -450,15 +510,25 @@
       return;
     }
 
-    // 2) 두 단어 표현이면 각각 찾아보기 안내 + 영영사전 시도
+    // 2) 내장에 없는 단어 → 온라인 사전 + 한국어 번역
     currentLookup = { word: key, senses: null, source: "api" };
-    $("#word-result").innerHTML = '<div class="word-card" id="word-card" data-word="' + esc(key) + '">' +
-      '<div class="word-head"><div class="word-title-row"><h3 class="word-title" lang="en">' + esc(key) + '</h3></div>' +
-      '<div class="word-badges">' + posBadgeHtml("other") + '</div>' +
-      '<div class="word-tools"><button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(key) + '" data-rate="0.9">🔊 원어민 발음 듣기</button></div></div>' +
-      '<div class="sense-list"><div id="dict-extra" class="dict-loading">📡 온라인 사전에서 찾아보는 중…</div></div>' +
-      renderPronPanel(key) + '</div>';
+    $("#word-result").innerHTML = renderApiSkeleton(key);
     fetchDictExtra(key, true);
+  }
+
+  function renderApiSkeleton(word) {
+    return '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' +
+      '<div class="word-head">' +
+        '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
+          '<span class="word-phonetic" id="word-phonetic"></span></div>' +
+        '<div class="word-badges" id="word-badges-api">' + posBadgeHtml("other") + '</div>' +
+        '<div class="word-tools">' +
+          '<button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.9">🔊 원어민 발음 듣기</button>' +
+          '<button class="btn btn-soft btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.55">🐢 천천히 듣기</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sense-list" id="api-sense-list"><div id="dict-extra" class="dict-loading">📡 사전에서 찾고 한국어로 옮기는 중…</div></div>' +
+      renderPronPanel(word) + '</div>';
   }
 
   async function fetchDictionary(word) {
@@ -495,77 +565,171 @@
     }
   }
 
-  function renderDictData(data, label) {
-    let html = '<div class="dict-extra"><h4>📖 ' + esc(label || "온라인 영영사전에서 더 찾아봤어요") + '</h4>' +
-      '<div class="dict-src">출처: Free Dictionary API (dictionaryapi.dev) · ' + (data.phonetic ? esc(data.phonetic) + " · " : "") + '영어로 된 설명이에요</div>';
-    data.meanings.forEach((m) => {
-      const lab = POS_LABELS[m.pos] || { ko: m.pos || "word", emoji: "📘" };
-      html += '<div class="dict-meaning"><span class="dm-pos">' + esc(lab.ko) + ' (' + esc(m.pos) + ')</span>';
+  /* --- 무료 번역(MyMemory) — 영어 사전 설명을 한국어로 옮깁니다 --- */
+  const KO_CACHE_KEY = "englishTutorKo_v1";
+  function readKoCache() {
+    try { return JSON.parse(localStorage.getItem(KO_CACHE_KEY) || "{}"); } catch (e) { return {}; }
+  }
+  function writeKoCache(obj) {
+    try {
+      const keys = Object.keys(obj);
+      if (keys.length > 400) keys.slice(0, keys.length - 400).forEach((k) => delete obj[k]);
+      localStorage.setItem(KO_CACHE_KEY, JSON.stringify(obj));
+    } catch (e) { /* ignore */ }
+  }
+  const koPending = {};
+  function decodeEntities(s) {
+    const t = document.createElement("textarea");
+    t.innerHTML = String(s || "");
+    return t.value;
+  }
+  async function translateEnKo(text) {
+    const src = String(text || "").trim();
+    if (!src || src.length > 450) return "";
+    const cache = readKoCache();
+    if (cache[src]) return cache[src];
+    if (koPending[src]) return koPending[src];
+    const job = (async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(src) + "&langpair=" + encodeURIComponent("en|ko");
+        const res = await fetch(url, { signal: ctrl.signal });
+        if (!res.ok) throw new Error("translate " + res.status);
+        const json = await res.json();
+        const out = decodeEntities((json && json.responseData && json.responseData.translatedText) || "").trim();
+        if (!out || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(out)) throw new Error("translate empty");
+        if (out.toLowerCase() === src.toLowerCase()) throw new Error("not translated");
+        cache[src] = out;
+        writeKoCache(cache);
+        return out;
+      } finally {
+        clearTimeout(timer);
+        delete koPending[src];
+      }
+    })();
+    koPending[src] = job;
+    return job;
+  }
+  function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  async function translateAll(texts) {
+    const out = [];
+    for (let i = 0; i < texts.length; i++) {
+      let ko = "";
+      try { ko = await translateEnKo(texts[i]); } catch (e) { ko = ""; }
+      out.push(ko);
+      if (i < texts.length - 1) await sleep(130);
+    }
+    return out;
+  }
+
+  /* 사전 뜻·예문을 하나씩 한국어로 옮겨 담습니다 (한 단어당 최대 6문장) */
+  async function translateMeanings(meanings) {
+    const items = [];
+    meanings.forEach((m) => {
+      m.defs = (m.defs || []).slice(0, 1);
       m.defs.forEach((d) => {
-        html += '<p>' + esc(d.definition) + (d.example ? '<span class="dm-ex"> — ' + esc(d.example) + "</span>" : "") + '</p>';
+        if (d.definition) items.push({ kind: "def", d: d, text: d.definition });
+        if (d.example) items.push({ kind: "ex", d: d, text: d.example });
       });
-      html += "</div>";
     });
-    if (data.audio) html += '<button class="mini-speak dict-audio-btn" type="button" data-action="play-audio" data-url="' + esc(data.audio) + '">🔊 사전 원어민 소리 듣기</button>';
-    html += "</div>";
-    return html;
+    if (!items.length) return meanings;
+    const kos = await translateAll(items.map((it) => it.text));
+    items.forEach((it, i) => {
+      if (it.kind === "def") it.d.ko = kos[i];
+      else it.d.exampleKo = kos[i];
+    });
+    return meanings;
+  }
+
+  function renderApiCard(word, data, meanings) {
+    const senses = meanings.map((m) => {
+      const info = posInfo(m.pos);
+      const defs = m.defs || [];
+      const koDefs = defs.map((d) => d.ko).filter(Boolean);
+      const enDefs = defs.map((d) => d.definition).filter(Boolean);
+      const exRows = defs.filter((d) => d.example && d.exampleKo).map((d) => [d.example, d.exampleKo]);
+      return '' +
+        '<div class="sense">' +
+          '<div class="sense-top">' + posBadgeHtml(m.pos) + '</div>' +
+          posGlossHtml(m.pos) +
+          '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' +
+            (koDefs.length ? esc(koDefs.join(" / ")) : "한국어 뜻을 만들지 못했어요") + '</span></div>' +
+          (koDefs.length ? "" : '<p class="sense-fallback">이 낱말은 <b>' + esc(info.lab.ko) + '</b>예요. ' + esc(info.gloss) + '</p>') +
+          renderWhereBox(word, m.pos) +
+          (exRows.length ? renderExamples(exRows) : "") +
+          (koDefs.length || !enDefs.length ? "" : '<div class="dict-en-note"><b>영어 사전 원문:</b> ' + esc(enDefs.join(" ")) + '</div>') +
+        '</div>';
+    }).join("");
+    return senses +
+      '<div class="dict-src api-note">출처: Free Dictionary API(dictionaryapi.dev)의 설명을 무료 번역(MyMemory)으로 한국어로 옮겼어요. 사전 설명이라 조금 어려울 수 있어요.</div>' +
+      (data.audio ? '<button class="mini-speak dict-audio-btn" type="button" data-action="play-audio" data-url="' + esc(data.audio) + '">🔊 사전 원어민 소리 듣기</button>' : "");
   }
 
   async function fetchDictExtra(word, isUnknownWord) {
-    const container = $("#dict-extra");
-    if (!container) return;
+    if (!isUnknownWord) { fillDictAudio(word); return; }
     try {
       const data = await fetchDictionary(word);
-      const box = document.getElementById("dict-extra");
-      if (box) box.outerHTML = renderDictData(data, isUnknownWord ? "온라인 사전에서 찾은 단어예요!" : "온라인 영영사전에서 더 찾아봤어요");
-      if (isUnknownWord) {
-        const phon = document.getElementById("word-phonetic");
-        if (phon && data.phonetic) phon.textContent = data.phonetic;
-      } else if (data.phonetic) {
-        const phon = document.getElementById("word-phonetic");
-        if (phon && !phon.textContent) phon.textContent = data.phonetic;
-      }
-      // AI 키가 있고 "내장·사전 모두 없음"일 때는 여기서 끝내지 않고 AI 설명 시도
-      if (isUnknownWord) {
-        currentLookup = { word: word, senses: null, source: "api", dictData: data };
-        markLookup(word);
-      }
+      const phon = document.getElementById("word-phonetic");
+      if (phon && data.phonetic) phon.textContent = data.phonetic;
+      const meanings = (data.meanings || []).filter((m) => m.defs && m.defs.length).slice(0, 2);
+      if (!meanings.length) throw new Error("no meanings");
+      const badgeBox = document.getElementById("word-badges-api");
+      if (badgeBox) badgeBox.innerHTML = meanings.map((m) => posBadgeHtml(m.pos)).join("");
+      const loading = document.getElementById("dict-extra");
+      if (loading) loading.textContent = "🇰🇷 한국어 뜻을 만드는 중…";
+      await translateMeanings(meanings);
+      const list = document.getElementById("api-sense-list");
+      if (!list) return;
+      list.innerHTML = renderApiCard(word, data, meanings);
+      currentLookup = { word: word, senses: meanings, source: "api", dictData: data };
+      markLookup(word);
     } catch (err) {
-      if (isUnknownWord) {
-        // 내장에도 없고 무료 사전에도 없음 → AI 키가 있으면 시도, 없으면 친절한 안내 + 비슷한 단어 제안
-        const aiKey = (state.settings && state.settings.aiKey || "").trim();
-        if (aiKey) {
-          const box = document.getElementById("dict-extra");
-          if (box) box.textContent = "🤖 AI 선생님이 설명을 만들고 있어요…";
-          try {
-            const ai = await fetchAIWord(word, aiKey);
-            renderAIWord(word, ai);
-            markLookup(word);
-            return;
-          } catch (e2) { /* 아래 공통 안내로 */ }
-        }
-        showNotFound(word);
-      } else {
-        const box = document.getElementById("dict-extra");
-        if (box) box.outerHTML = '<div class="dict-extra"><div class="dict-src">📡 온라인 사전에 연결하지 못했어요. 인터넷이 없어도 내장 단어장은 모두 동작해요!</div></div>';
+      // 사전에 없거나 연결 실패 → AI 키가 있으면 시도, 없으면 친절한 안내 + 비슷한 단어 제안
+      const aiKey = (state.settings && state.settings.aiKey || "").trim();
+      if (aiKey) {
+        const loading = document.getElementById("dict-extra");
+        if (loading) loading.textContent = "🤖 AI 선생님이 설명을 만들고 있어요…";
+        try {
+          const ai = await fetchAIWord(word, aiKey);
+          renderAIWord(word, ai);
+          markLookup(word);
+          return;
+        } catch (e2) { /* 아래 공통 안내로 */ }
       }
+      showNotFound(word);
+    }
+  }
+
+  /* 내장 단어: 사전의 발음 기호·원어민 소리만 가져옵니다 (영어 설명은 보여 주지 않아요) */
+  async function fillDictAudio(word) {
+    try {
+      const data = await fetchDictionary(word);
+      const phon = document.getElementById("word-phonetic");
+      if (phon && data.phonetic && !phon.textContent) phon.textContent = data.phonetic;
+      const el = document.getElementById("dict-extra");
+      if (!el) return;
+      if (data.audio) {
+        el.innerHTML = '<button class="mini-speak dict-audio-btn" type="button" data-action="play-audio" data-url="' + esc(data.audio) + '">🔊 사전 원어민 소리 듣기</button>';
+      } else {
+        el.remove();
+      }
+    } catch (e) {
+      const el = document.getElementById("dict-extra");
+      if (el) el.remove();
     }
   }
 
   function showNotFound(word) {
-    const box = document.getElementById("dict-extra");
     const nearest = findNearestWords(word, 52).slice(0, 4);
     const parts = word.indexOf(" ") !== -1 ? word.split(" ") : [];
     const result = $("#word-result");
     if (result) {
-      const card = result.querySelector(".word-card");
-      if (card) {
-        card.innerHTML = '<div class="word-head"><div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3></div>' +
-          '<div class="word-badges">' + posBadgeHtml("other") + '</div></div>' +
-          '<div class="sense-list"><p class="empty-note">😅 이 단어는 내장 단어장에도, 온라인 영영사전에도 없어요.<br>철자를 다시 한번 확인해 봐!</p>' +
-          (parts.length === 2 ? '<p class="empty-note">두 단어로 된 표현이네! <b>한 단어씩</b> 찾아볼까?</p>' : "") + '</div>' +
-          renderPronPanel(word);
-      }
+      result.innerHTML = '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' +
+        '<div class="word-head"><div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3></div></div>' +
+        '<div class="sense-list"><p class="empty-note">😅 이 단어는 내장 단어장에도, 온라인 사전에도 없어요.<br>철자를 다시 한번 확인해 봐!</p>' +
+        (parts.length === 2 ? '<p class="empty-note">두 단어로 된 표현이네! <b>한 단어씩</b> 찾아볼까?</p>' : "") + '</div>' +
+        renderPronPanel(word) + '</div>';
     }
     let sugHtml = "";
     if (parts.length === 2) {
@@ -575,7 +739,6 @@
       sugHtml += nearest.map((n) => '<button class="suggestion-chip nearest" type="button" data-quick="' + esc(n) + '" lang="en">💡 ' + esc(n) + "</button>").join("");
     }
     $("#word-suggestions").innerHTML = sugHtml;
-    if (box) box.remove();
   }
 
   function findNearestWords(word, maxDist) {
@@ -617,7 +780,7 @@
         temperature: 0.4,
         messages: [
           { role: "system", content: "You are a kind English tutor for a 9-year-old Korean student. Reply ONLY with valid JSON, no markdown." },
-          { role: "user", content: 'Explain the English word "' + word + '". Reply in this exact JSON shape: {"pos":"noun|verb|adj|adv|prep|pron|det|conj|interj","ko":"짧은 한국어 뜻","use":"초등학생 눈높이의 쓰임 설명 한두 문장(한국어)","tip":"암기 팁 한 문장(한국어)","examples":[["Simple English sentence","한국어 해석"],["Another English sentence","한국어 해석"]]}' }
+          { role: "user", content: 'Explain the English word "' + word + '". Reply in this exact JSON shape: {"pos":"noun|verb|adj|adv|prep|pron|det|conj|interj","ko":"짧은 한국어 뜻","where":"이 단어를 실제 생활에서 어디서 많이 쓰는지 한 문장(한국어, 예: 학교·집·마트·친구랑 놀 때)","use":"초등학생 눈높이의 쓰임 설명 한두 문장(한국어)","tip":"암기 팁 한 문장(한국어)","examples":[["Simple English sentence","한국어 해석"],["Another English sentence","한국어 해석"]]}' }
         ]
       })
     });
@@ -627,20 +790,26 @@
     const match = content.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("AI parse error");
     const obj = JSON.parse(match[0]);
-    return { pos: obj.pos || "other", ko: obj.ko || "", use: obj.use || "", tip: obj.tip || "", ex: obj.examples || [] };
+    return { pos: obj.pos || "other", ko: obj.ko || "", where: obj.where || "", use: obj.use || "", tip: obj.tip || "", ex: obj.examples || [] };
   }
 
   function renderAIWord(word, sense) {
-    const box = document.getElementById("dict-extra");
-    const html = '<div class="dict-extra"><h4>🤖 AI 선생님이 알려 줬어요</h4><div class="dict-src">설정에 입력한 AI 키로 만든 설명이에요. 꼭 한 번 더 확인해 봐!</div>' +
-      '<div class="sense"><div class="sense-top">' + posBadgeHtml(sense.pos) + '<span class="sense-ko">' + esc(sense.ko) + '</span></div>' +
-      '<p class="sense-use"><b>쓰임:</b> ' + esc(sense.use) + '</p>' +
-      '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span>' + esc(sense.tip) + '</div>' +
-      (sense.ex && sense.ex.length ? '<ul class="examples">' + sense.ex.map((e) => '<li><span class="example-en" lang="en">' + esc(e[0]) + '</span><span class="example-ko">' + esc(e[1]) + '</span></li>').join("") + '</ul>' : "") +
-      '</div></div>';
-    if (box) box.outerHTML = html;
-    currentLookup.senses = [sense];
-    currentLookup.source = "ai";
+    const list = document.getElementById("api-sense-list");
+    const html = '' +
+      '<div class="sense">' +
+        '<div class="sense-top">' + posBadgeHtml(sense.pos) + '</div>' +
+        posGlossHtml(sense.pos) +
+        '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' + esc(sense.ko) + '</span></div>' +
+        renderWhereBox(word, sense.pos, sense.where) +
+        renderExamples(sense.ex) +
+        (sense.use ? '<p class="sense-use"><b>📘 문장에서는 이렇게 써요:</b> ' + esc(sense.use) + '</p>' : "") +
+        (sense.tip ? '<div class="tip-box"><span class="tip-title">🧠 외우기 팁</span>' + esc(sense.tip) + '</div>' : "") +
+      '</div>' +
+      '<div class="dict-src api-note">🤖 설정에 입력한 AI 키로 만든 설명이에요. 꼭 한 번 더 확인해 봐!</div>';
+    if (list) list.innerHTML = html;
+    const badges = document.getElementById("word-badges-api");
+    if (badges) badges.innerHTML = posBadgeHtml(sense.pos);
+    if (currentLookup) { currentLookup.senses = [sense]; currentLookup.source = "ai"; }
   }
 
   /* ============================================================
@@ -1711,7 +1880,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=4").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=5").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }

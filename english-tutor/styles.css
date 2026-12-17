@@ -287,6 +287,7 @@ main { padding-top: 4px; }
 .pos-pron { background: var(--pink-soft); color: #a3265f; border-color: #ffc2dd; }
 .pos-det { background: #eef1f7; color: #3d4763; border-color: #d4dae6; }
 .pos-interj { background: #fff0e0; color: #96460a; border-color: #ffd0a8; }
+.pos-conj { background: #eef6ff; color: #24406b; border-color: #c9dcf5; }
 .pos-other { background: #f0f0f0; color: #555; border-color: #ddd; }
 
 .word-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 2px; }
@@ -324,6 +325,42 @@ main { padding-top: 4px; }
   border: none; background: #e6ecff; color: #2a3f8f; border-radius: 999px;
   padding: 4px 10px; font-size: 0.8rem; font-weight: 800; margin-top: 5px; min-height: 34px;
 }
+
+/* 품사 라벨 · 한글 설명 · 뜻 · 어디서 쓰는지 · 예시 순서 */
+.pos-badge b { font-weight: 900; }
+.pos-badge .pb-en { font-weight: 700; opacity: 0.72; font-size: 0.92em; }
+.pos-gloss {
+  display: flex; gap: 6px; align-items: flex-start;
+  margin: 2px 0 9px; font-size: 0.9rem; line-height: 1.5; color: #46527c;
+}
+.pos-gloss .pg-arrow { color: #a4aecd; font-weight: 900; line-height: 1.4; }
+.sense-meaning { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 0 0 9px; }
+.sm-label {
+  background: #eef1ff; color: #35448a; font-weight: 900; font-size: 0.76rem;
+  padding: 3px 9px; border-radius: 999px; letter-spacing: 0.02em;
+}
+.where-box {
+  background: #fff8e1; border-left: 5px solid #ffc94a; border-radius: 0 12px 12px 0;
+  padding: 9px 12px; margin: 8px 0;
+}
+.where-box .wb-title { font-weight: 900; color: #8a5b00; font-size: 0.9rem; margin-bottom: 2px; }
+.where-box .wb-text { margin: 0; font-size: 0.95rem; line-height: 1.55; color: #4b3a10; }
+.ex-box { margin: 8px 0 4px; }
+.ex-box .ex-title { font-weight: 900; color: #2a3f8f; font-size: 0.9rem; margin-bottom: 4px; }
+.examples li .ex-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.examples li .ex-row .mini-speak { margin-top: 0; flex: none; }
+.sense-fallback {
+  margin: 0 0 4px; font-size: 0.92rem; line-height: 1.5;
+  background: #fff6e6; border-radius: 10px; padding: 8px 11px; color: #7a4b00;
+}
+.dict-en-note {
+  margin-top: 6px; font-size: 0.84rem; line-height: 1.5; color: #5a6280;
+  background: #f3f5fb; border-radius: 10px; padding: 8px 11px;
+}
+.dict-en-note b { color: #46527c; }
+.api-note { margin: 10px 0 6px; }
+.word-foot { padding: 0 16px 14px; }
+.word-foot .dict-loading { padding: 0; }
 
 /* 발음 패널 */
 .pron-panel {
