@@ -48,22 +48,20 @@ self.addEventListener("fetch", (event) => {
   // 다른 출처(영영사전 API 등)는 브라우저에 맡김
   if (url.origin !== self.location.origin) return;
 
+  // 새로 올린 파일이 한 번에 반영되도록 네트워크를 먼저 보고, 연결이 안 될 때만 캐시를 씁니다
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => {
-          if (cached) return cached;
-          if (req.mode === "navigate") return caches.match("./index.html");
-          return Response.error();
-        });
-      return cached || network;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => {
+        if (cached) return cached;
+        if (req.mode === "navigate") return caches.match("./index.html");
+        return Response.error();
+      }))
   );
 });
