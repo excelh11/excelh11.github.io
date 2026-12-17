@@ -739,10 +739,15 @@
   }
 
   /* 내장 단어: 발음 기호와 함께 영영사전 블록을 채워 넣어요 */
-  async function fillDictExtraBlock(word) {
+  async function fillDictExtraBlock(word, senses) {
     try {
       const data = await fetchDictionary(word);
-      const meanings = (data.meanings || []).filter((m) => m.defs && m.defs.length).slice(0, 2);
+      // 이 단어가 실제로 쓰이는 품사만 보여 줍니다 (사전에 딸린 뜬금없는 품사는 넘져요)
+      const wanted = {};
+      (senses || []).forEach((s) => { wanted[normPos(s.pos)] = true; });
+      const all = (data.meanings || []).filter((m) => m.defs && m.defs.length);
+      const matched = all.filter((m) => wanted[normPos(m.pos)]);
+      const meanings = (matched.length ? matched : all).slice(0, 2);
       if (!meanings.length) throw new Error("no meanings");
       await translateDictPairs(meanings);
       // 기다리는 동안 다른 단어를 찾았다면 그 카드는 그대로 둡니다
