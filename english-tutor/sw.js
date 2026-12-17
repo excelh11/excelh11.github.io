@@ -48,9 +48,9 @@ self.addEventListener("fetch", (event) => {
   // 다른 출처(영영사전 API 등)는 브라우저에 맡김
   if (url.origin !== self.location.origin) return;
 
-  // 새로 올린 파일이 한 번에 반영되도록 네트워크를 먼저 보고, 연결이 안 될 때만 캐시를 씁니다
+  // 새로 올린 파일이 한 번에 반영되도록 네트워크를 먼저 보고(캐시는 재검사), 연결이 안 될 때만 캐시를 씁니다
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();

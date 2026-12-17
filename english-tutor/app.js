@@ -726,7 +726,7 @@
           '<div class="dm-pos-row">' + posBadgeHtml(m.pos) + '</div>' +
           (d.definition ? '<p class="dm-en" lang="en">' + esc(d.definition) + '</p>' : "") +
           (d.ko ? '<p class="dm-ko">' + esc(d.ko) + '</p>' : '<p class="dm-ko dm-ko-none">한국어 번역을 만들지 못했어요.</p>') +
-          (d.example ? '<p class="dm-ex" lang="en">' + esc(d.example) + '</p>' : "") +
+          (d.example && d.exampleKo ? '<p class="dm-ex" lang="en">' + esc(d.example) + '</p>' : "") +
           (d.exampleKo ? '<p class="dm-ex-ko">' + esc(d.exampleKo) + '</p>' : "") +
         '</div>';
     }).join("");
@@ -742,11 +742,17 @@
   async function fillDictExtraBlock(word, senses) {
     try {
       const data = await fetchDictionary(word);
-      // 이 단어가 실제로 쓰이는 품사만 보여 줍니다 (사전에 딸린 뜬금없는 품사는 넘져요)
+      // 이 단어가 실제로 쓰이는 품사만, 내장 단어장에 나온 순서대로 보여 줍니다
       const wanted = {};
-      (senses || []).forEach((s) => { wanted[normPos(s.pos)] = true; });
+      const order = {};
+      (senses || []).forEach((s, i) => {
+        const k = normPos(s.pos);
+        wanted[k] = true;
+        if (order[k] === undefined) order[k] = i;
+      });
       const all = (data.meanings || []).filter((m) => m.defs && m.defs.length);
-      const matched = all.filter((m) => wanted[normPos(m.pos)]);
+      const rank = (m) => (order[normPos(m.pos)] === undefined ? 99 : order[normPos(m.pos)]);
+      const matched = all.filter((m) => wanted[normPos(m.pos)]).sort((a, b) => rank(a) - rank(b));
       const meanings = (matched.length ? matched : all).slice(0, 2);
       if (!meanings.length) throw new Error("no meanings");
       await translateDictPairs(meanings);
