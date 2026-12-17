@@ -279,7 +279,7 @@
      4. 단어 찾기 — 내장 단어장 + 무료 영영사전 API + 선택 AI
      ============================================================ */
   let currentLookup = null; // {word, senses, source}
-  const DICT_CACHE_KEY = "englishTutorDict_v1";
+  const DICT_CACHE_KEY = "englishTutorDict_v2";
   function readDictCache() {
     try { return JSON.parse(localStorage.getItem(DICT_CACHE_KEY) || "{}"); } catch (e) { return {}; }
   }
@@ -356,6 +356,72 @@
     interj: "놀람·기쁨·인사를 짧게 외칠 때 써요.",
     other: ""
   };
+
+  /* ============================================================
+     비슷한 말(동의어) · 반대말(반의어)
+     - 내장 단어는 rel.js의 window.WORD_REL[단어][품사] = { syn: [...], ant: [...] }
+     - 사전에서 찾은 낱말은 dictionaryapi.dev 응답의 synonyms/antonyms를 모아 씁니다
+     - 낱말을 누르면 그 낱말의 뜻을 바로 찾아 줍니다(아래 bindEvents의 data-action="related")
+     ============================================================ */
+  function relEntry(word, pos) {
+    const map = window.WORD_REL || {};
+    const entry = map[String(word || "").toLowerCase()];
+    const row = entry && entry[normPos(pos)];
+    return row && (row.syn || row.ant) ? row : null;
+  }
+
+  /* 연결된 낱말 옆에 붙일 짧은 한국어 뜻(내장 단어장에 있을 때만) */
+  function relWordKo(w) {
+    const senses = DB[w];
+    if (!senses || !senses.length) return "";
+    return String(senses[0].ko || "").split(",")[0].trim();
+  }
+
+  /* 같은 낱말·너무 긴 구절은 빼고, 중복을 지우고, 최대 5개 */
+  function tidyRelated(list, word, preferBuiltin) {
+    const out = [];
+    (list || []).forEach((x) => {
+      const key = normKey(x);
+      if (!key || key === word) return;
+      if (key.split(" ").length > 2) return;
+      if (key.length > 18) return;
+      if (out.indexOf(key) !== -1) return;
+      out.push(key);
+    });
+    if (preferBuiltin) {
+      out.sort((a, b) => (DB[a] ? 0 : 1) - (DB[b] ? 0 : 1) || a.length - b.length || a.localeCompare(b));
+    }
+    return out.slice(0, 5);
+  }
+
+  function relChipHtml(w) {
+    const key = normKey(w);
+    if (!key) return "";
+    const ko = relWordKo(key);
+    return '<button class="rel-chip" type="button" data-action="related" data-word="' + esc(key) + '" aria-label="' + esc(key) + ' 뜻 찾아보기">' +
+      '<span class="rel-en" lang="en">' + esc(key) + '</span>' +
+      (ko ? '<span class="rel-ko">' + esc(ko) + "</span>" : "") + "</button>";
+  }
+
+  /* 내장 단어는 직접 넣은 목록만, 사전 단어는 사전이 준 목록을 씁니다. */
+  function relBoxHtml(word, pos, apiSyn, apiAnt) {
+    const row = relEntry(word, pos);
+    let syn = [];
+    let ant = [];
+    if (row) {
+      syn = tidyRelated(row.syn || [], word, false);
+      ant = tidyRelated(row.ant || [], word, false);
+    } else {
+      syn = tidyRelated(apiSyn || [], word, true);
+      ant = tidyRelated(apiAnt || [], word, true);
+    }
+    if (!syn.length && !ant.length) return "";
+    return '<div class="rel-box">' +
+      (syn.length ? '<div class="rel-row"><span class="rel-title">🔁 비슷한 말 <i>(동의어)</i></span><span class="rel-chips">' + syn.map(relChipHtml).join("") + "</span></div>" : "") +
+      (ant.length ? '<div class="rel-row"><span class="rel-title">↔️ 반대말 <i>(반의어)</i></span><span class="rel-chips">' + ant.map(relChipHtml).join("") + "</span></div>" : "") +
+      '<p class="rel-hint">낱말을 누르면 그 낱말의 뜻을 바로 찾아 줘요! 👆</p>' +
+      "</div>";
+  }
 
   /* 내장 단어장의 품사별 짧은 영어 구절 — window.WORD_WHERE[단어][품사] = [[영어 구절, 짧은 뜻], ...] */
   function wherePhrases(word, pos) {
@@ -463,6 +529,7 @@
       '<div class="sense">' +
         '<div class="sense-top">' + posBadgeHtml(s.pos) + '</div>' +
         '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' + esc(s.ko) + '</span></div>' +
+        relBoxHtml(word, s.pos) +
         renderWhereBox(word, s.pos) +
         renderExamples(s.ex) +
         (s.use ? '<p class="sense-use"><b>📘 쓰임:</b> ' + esc(s.use) + '</p>' : "") +
@@ -570,10 +637,18 @@
         if (!phonetic && p.text) phonetic = p.text;
         if (!audio && p.audio) audio = p.audio;
       });
-      const meanings = (item.meanings || []).map((m) => ({
-        pos: m.partOfSpeech || "other",
-        defs: (m.definitions || []).slice(0, 2).map((d) => ({ definition: d.definition || "", example: d.example || "" }))
-      })).filter((m) => m.defs.length);
+      const meanings = (item.meanings || []).map((m) => {
+        const syn = [];
+        const ant = [];
+        (m.synonyms || []).forEach((x) => syn.push(x));
+        (m.antonyms || []).forEach((x) => ant.push(x));
+        const defs = (m.definitions || []).slice(0, 2).map((d) => {
+          (d.synonyms || []).forEach((x) => syn.push(x));
+          (d.antonyms || []).forEach((x) => ant.push(x));
+          return { definition: d.definition || "", example: d.example || "" };
+        });
+        return { pos: m.partOfSpeech || "other", defs: defs, syn: syn, ant: ant };
+      }).filter((m) => m.defs.length);
       const data = { word: item.word || word, phonetic: phonetic, audio: audio, meanings: meanings };
       cache[word] = { ts: Date.now(), data: data };
       writeDictCache(cache);
@@ -697,6 +772,7 @@
           (short
             ? '<div class="sense-meaning"><span class="sm-label">뜻</span><span class="sense-ko">' + esc(short) + '</span></div>'
             : '<p class="sense-fallback">한국어 번역을 만들지 못했어요. 아래 영어 설명을 천천히 읽어 봐! <b>' + esc(info.lab.ko) + '</b> 낱말이야.</p>') +
+          relBoxHtml(word, m.pos, m.syn, m.ant) +
           renderWhereBox(word, m.pos, exRows) +
           (defRows ? '<div class="api-defs"><div class="api-defs-title">📖 사전 영어 설명</div>' + defRows + '</div>' : "") +
         '</div>';
@@ -2007,6 +2083,16 @@
       if (action === "speak") speak(btn.getAttribute("data-word"), parseFloat(btn.getAttribute("data-rate")) || 0.9, btn);
       else if (action === "play-audio") playAudioUrl(btn.getAttribute("data-url"));
       else if (action === "pron-check") startRecognition("pron", btn.getAttribute("data-word"));
+      else if (action === "related") {
+        // 비슷한 말·반대말 칩 — 검색창을 바꾸고 바로 그 낱말의 뜻을 찾습니다
+        const w = btn.getAttribute("data-word");
+        if (!w) return;
+        const input = $("#word-input");
+        if (input) input.value = w;
+        hideBlockMessage();
+        handleLookup(w);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
 
     // 라이팅 탭
@@ -2152,7 +2238,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=11").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=12").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -2177,6 +2263,8 @@
     speechLog: function () { return speechLog.slice(-12); },
     wordCount: HEADWORDS.length,
     pluralize: pluralize,
+    relEntry: relEntry,
+    relBox: function (w, pos) { return relBoxHtml(w, pos); },
     state: function () { return state; }
   };
 })();
