@@ -1988,7 +1988,7 @@
       return '<button class="wlevel-pill' + (active ? " active" : "") + (cleared ? " cleared" : "") + (unlocked ? "" : " locked") + '" type="button" data-writing-level="' + L.id + '"' +
         (unlocked ? "" : " disabled") + ' aria-label="' + L.id + '단계 ' + esc(L.title) + '">' +
         '<span class="wl-num">' + (cleared ? "⭐" : (unlocked ? L.id : "🔒")) + '</span>' +
-        '<span class="wl-title">' + L.id + '단계</span>' +
+        '<span class="wl-title">' + (cleared ? (L.id + "단계") : "단계") + '</span>' +
         '</button>';
     }).join("");
     const qDots = qs.map((q, i) => '<span class="wq-dot' + (isQuestionSolved(q.id) ? " done" : (i === wQ ? " active" : "")) + '"></span>').join("");
