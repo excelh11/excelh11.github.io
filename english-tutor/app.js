@@ -274,9 +274,9 @@
   }
 
   /* ============================================================
-     3. 단어 탭 — 입력 제한(3개 이상 단어 차단)
+     3. 단어 탭 — 입력 제한(한 번에 2단어까지, 3개 이상 차단)
      ============================================================ */
-  const BLOCK_MESSAGE = "문장 전체는 통역해 주지 않아요! 영어 단어는 3개 미만(1~2개)으로만 넣어 주세요.";
+  const BLOCK_MESSAGE = "한 번에 2단어까지만 찾을 수 있어요! (예: bus after) 문장 전체는 통역해 주지 않아요 — 영어 단어는 3개 미만(1~2개)으로 넣어 주세요.";
 
   function countEnglishWords(raw) {
     return String(raw || "").trim().split(/\s+/).filter((tok) => /[A-Za-z]/.test(tok)).length;
@@ -525,26 +525,71 @@
     return tips.slice(0, 5);
   }
 
-  function renderPronPanel(word) {
+  /* ============================================================
+     자주 쓰는 숙어 (v15) — idioms.js의 window.WORD_IDIOMS[단어] = [[영어 숙어, 한국어 뜻, 영어 예문], ...]
+     - 그 단어가 실제로 어떤 숙어·구동사로 쓰이는지 2~4개 보여 줍니다.
+     - 숙어와 예문은 각각 스피커 버튼(data-action="speak")으로 천천히 읽어 줄 수 있어요.
+     - 자연스러운 숙어가 없는 단어는 목록에 없고, 상자도 만들지 않습니다(억지 숙어 없음).
+     ============================================================ */
+  function idiomsFor(word) {
+    const map = window.WORD_IDIOMS || {};
+    let key = String(word || "").toLowerCase().trim();
+    if (!key) return [];
+    if (!map[key]) {
+      // buses → bus, running → run 같은 활용형도 기본형의 숙어를 보여 줍니다
+      const lemma = findLemma(key);
+      if (lemma && map[lemma.base]) key = lemma.base;
+    }
+    const list = map[key];
+    if (!Array.isArray(list)) return [];
+    return list.filter((r) => Array.isArray(r) && r[0] && r[1] && r[2]);
+  }
+
+  function idiomsBoxHtml(word) {
+    const rows = idiomsFor(word);
+    if (!rows.length) return "";
+    return '<div class="idiom-box">' +
+      '<div class="idiom-title">🧩 자주 쓰는 숙어</div>' +
+      '<ul class="idiom-list">' + rows.map((r) => '' +
+        '<li class="idiom-row">' +
+          '<div class="idiom-top">' +
+            '<button class="idiom-phrase" type="button" data-action="speak" data-word="' + esc(r[0]) + '" data-rate="0.8" aria-label="숙어 듣기">' +
+              '<span class="idiom-en" lang="en">' + esc(r[0]) + '</span><span class="idiom-speak" aria-hidden="true">🔊</span>' +
+            '</button>' +
+            '<span class="idiom-ko">' + esc(r[1]) + '</span>' +
+          '</div>' +
+          '<div class="idiom-ex-row">' +
+            '<span class="idiom-ex" lang="en">' + esc(r[2]) + '</span>' +
+            '<button class="mini-speak idiom-ex-speak" type="button" data-action="speak" data-word="' + esc(r[2]) + '" data-rate="0.75" aria-label="숙어 예문 듣기">🔊 예문</button>' +
+          '</div>' +
+        '</li>').join("") +
+      '</ul>' +
+      '<p class="idiom-hint">숙어를 누르면 소리로 들려줘요! 👆</p>' +
+      '</div>';
+  }
+
+  function renderPronPanel(word, suffix) {
+    const sfx = suffix || "";
     const tips = getPronunciationTips(word);
     return '' +
-      '<div class="pron-panel" id="pron-panel">' +
+      '<div class="pron-panel" id="pron-panel' + sfx + '">' +
         '<div class="pron-head">🗣️ 발음 요정의 팁</div>' +
         '<ul class="pron-tips">' + tips.map((t) => "<li>" + esc(t) + "</li>").join("") + "</ul>" +
         '<div class="pron-check-row">' +
           '<button class="btn btn-sky btn-small" type="button" data-action="pron-check" data-word="' + esc(word) + '">🎤 내 발음 체크</button>' +
           '<span class="field-help">마이크가 내가 말한 단어를 듣고 어디를 고치면 좋을지 알려 줘요!</span>' +
         '</div>' +
-        '<div id="pron-result" aria-live="polite"></div>' +
+        '<div class="pron-result-box" id="pron-result' + sfx + '" aria-live="polite"></div>' +
       '</div>';
   }
 
-  function renderDBResult(word, senses, lemmaNote) {
+  function renderDBResult(word, senses, lemmaNote, suffix) {
+    const sfx = suffix || "";
     const badges = senses.map((s) => posBadgeHtml(s.pos)).join("");
     const head = '' +
       '<div class="word-head">' +
         '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
-          '<span class="word-phonetic" id="word-phonetic"></span></div>' +
+          '<span class="word-phonetic" id="word-phonetic' + sfx + '"></span></div>' +
         (lemmaNote ? '<span class="lemma-note">' + esc(lemmaNote) + '</span>' : "") +
         (badges ? '<div class="word-badges">' + badges + "</div>" : "") +
         '<div class="word-tools">' +
@@ -565,10 +610,11 @@
       '</div>'
     ).join("");
 
-    return '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' + head +
+    return '<div class="word-card" id="word-card' + sfx + '" data-word="' + esc(word) + '">' + head +
       '<div class="sense-list">' + senseHtml + '</div>' +
-      renderPronPanel(word) +
-      '<div class="word-foot" id="dict-extra"><span class="dict-loading">📖 온라인 영영사전을 불러오는 중…</span></div>' +
+      idiomsBoxHtml(word) +
+      renderPronPanel(word, sfx) +
+      '<div class="word-foot" id="dict-extra' + sfx + '"><span class="dict-loading">📖 온라인 영영사전을 불러오는 중…</span></div>' +
       '</div>';
   }
 
@@ -582,9 +628,21 @@
     return words.map((w) => '<button class="quick-word" type="button" data-quick="' + esc(w) + '" lang="en">' + esc(w) + "</button>").join("");
   }
 
+  /* v15 — 1~2단어 검색. 공백으로 구분한 단어를 최대 2개까지 동시에 찾아 줍니다.
+     - 내장 단어장에 있는 두 단어짜리 표제어(예: ice cream)는 한 단어처럼 그대로 찾습니다.
+     - 같은 단어를 두 번 넣으면(bus bus) 하나만 보여 주고 작은 안내를 붙입니다.
+     - 3개 이상은 handleLookup에서 막습니다. */
+  let lookupSeq = 0; // 늦게 도착한 예전 검색 결과가 새 화면을 덮어쓰지 않게 하는 번호
+  function searchId(base, suffix) { return base + (suffix || ""); }
+
+  function dupNoteHtml(word) {
+    return '<div class="search-note">같은 단어를 두 번 넣어서 <b lang="en">' + esc(word) + '</b> 하나만 보여 줘요!</div>';
+  }
+
   function handleLookup(raw) {
     const text = String(raw == null ? "" : raw);
-    const trimmed = text.trim();
+    const trimmed = text.replace(/\s+/g, " ").trim();
+    const seq = ++lookupSeq;
 
     if (!trimmed) {
       hideBlockMessage();
@@ -606,43 +664,106 @@
       return;
     }
 
-    const key = normKey(trimmed);
     $("#word-suggestions").innerHTML = "";
-    if (!key) {
+
+    // 0) 내장 단어장에 있는 두 단어짜리 표제어(ice cream 등)는 통째로 한 단어로 찾는다
+    const fullKey = normKey(trimmed);
+    const fullLemma = fullKey ? findLemma(fullKey) : null;
+    if (fullLemma) {
+      renderSingleLookup(fullLemma, seq);
+      return;
+    }
+
+    // 1) 공백으로 나눈 토큰(1~2개) — 대소문자·앞뒤 문장부호·연속 공백은 normKey로 정리
+    const tokens = trimmed.split(" ").map((t) => normKey(t)).filter(Boolean);
+    if (!tokens.length) {
       $("#word-result").innerHTML = '<div class="card"><p class="empty-note">알파벳으로 된 영어 단어를 넣어 줘!</p></div>';
       return;
     }
 
-    // 1) 내장 단어장
-    const lemma = findLemma(key);
-    if (lemma) {
-      const senses = DB[lemma.base];
-      currentLookup = { word: lemma.base, senses: senses, source: "db" };
-      $("#word-result").innerHTML = renderDBResult(lemma.base, senses, lemma.note);
-      markLookup(lemma.base);
-      fetchDictExtra(lemma.base, false, senses);
+    const items = [];
+    const seen = {};
+    let dupSkipped = false;
+    tokens.forEach((tok) => {
+      const lemma = findLemma(tok);
+      const id = lemma ? lemma.base : tok;
+      if (seen[id]) { dupSkipped = true; return; }
+      seen[id] = true;
+      items.push({ key: tok, lemma: lemma, id: id });
+    });
+
+    // 같은 단어만 두 번 넣었으면 1개 카드로 깔끔하게
+    if (items.length === 1) {
+      renderSingleLookup(items[0].lemma, seq, dupSkipped ? dupNoteHtml(items[0].id) : "", items[0].key);
       return;
     }
 
-    // 2) 내장에 없는 단어 → 온라인 사전 + 한국어 번역
-    currentLookup = { word: key, senses: null, source: "api" };
-    $("#word-result").innerHTML = renderApiSkeleton(key);
-    fetchDictExtra(key, true);
+    // 2) 두 단어 동시 검색 — 두 카드를 위아래로 모두 그리고, 위에 바로가기 칩을 둔다
+    const jump = '<div class="multi-jump" role="navigation" aria-label="찾은 단어 바로가기">' +
+      '<div class="multi-jump-title">🔍 2개 단어를 찾았어요</div>' +
+      '<div class="multi-jump-chips">' + items.map((it, i) =>
+        '<button class="jump-chip" type="button" data-action="jump" data-target="' + searchId("word-card", "-" + (i + 1)) + '" lang="en">' +
+          '<span class="jump-num">' + (i + 1) + '</span>' + esc(it.id) + '</button>'
+      ).join("") + '</div>' +
+      (dupSkipped ? '<div class="multi-note">같은 단어는 한 번만 보여 줘요.</div>' : "") +
+      '</div>';
+
+    let html = jump;
+    items.forEach((it, i) => {
+      const sfx = "-" + (i + 1);
+      if (it.lemma) {
+        html += renderDBResult(it.lemma.base, DB[it.lemma.base], it.lemma.note, sfx);
+      } else {
+        html += renderApiSkeleton(it.key, sfx);
+      }
+    });
+    currentLookup = null;
+    $("#word-result").innerHTML = html;
+
+    items.forEach((it, i) => {
+      const sfx = "-" + (i + 1);
+      if (it.lemma) {
+        markLookup(it.lemma.base);
+        fetchDictExtra(it.lemma.base, false, DB[it.lemma.base], sfx, seq);
+      } else {
+        fetchDictExtra(it.key, true, null, sfx, seq);
+      }
+    });
   }
 
-  function renderApiSkeleton(word) {
-    return '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' +
+  /* 한 단어 검색 — 예전(v14 이전)과 같은 ID·화면을 그대로 씁니다 */
+  function renderSingleLookup(lemma, seq, noteHtml, rawKey) {
+    if (lemma) {
+      const senses = DB[lemma.base];
+      currentLookup = { word: lemma.base, senses: senses, source: "db" };
+      $("#word-result").innerHTML = (noteHtml || "") + renderDBResult(lemma.base, senses, lemma.note, "");
+      markLookup(lemma.base);
+      fetchDictExtra(lemma.base, false, senses, "", seq);
+      return;
+    }
+    const key = rawKey || "";
+    if (!key) return;
+    // 내장에 없는 단어 → 온라인 사전 + 한국어 번역
+    currentLookup = { word: key, senses: null, source: "api" };
+    $("#word-result").innerHTML = (noteHtml || "") + renderApiSkeleton(key, "");
+    fetchDictExtra(key, true, null, "", seq);
+  }
+
+  function renderApiSkeleton(word, suffix) {
+    const sfx = suffix || "";
+    return '<div class="word-card" id="word-card' + sfx + '" data-word="' + esc(word) + '">' +
       '<div class="word-head">' +
         '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
-          '<span class="word-phonetic" id="word-phonetic"></span></div>' +
-        '<div class="word-badges" id="word-badges-api">' + posBadgeHtml("other") + '</div>' +
+          '<span class="word-phonetic" id="word-phonetic' + sfx + '"></span></div>' +
+        '<div class="word-badges" id="word-badges-api' + sfx + '">' + posBadgeHtml("other") + '</div>' +
         '<div class="word-tools">' +
           '<button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.9">🔊 원어민 발음 듣기</button>' +
           '<button class="btn btn-soft btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.55">🐢 천천히 듣기</button>' +
         '</div>' +
       '</div>' +
-      '<div class="sense-list" id="api-sense-list"><div id="dict-extra" class="dict-loading">📡 사전에서 찾고 한국어로 옮기는 중…</div></div>' +
-      renderPronPanel(word) + '</div>';
+      '<div class="sense-list" id="api-sense-list' + sfx + '"><div id="dict-extra' + sfx + '" class="dict-loading">📡 사전에서 찾고 한국어로 옮기는 중…</div></div>' +
+      idiomsBoxHtml(word) +
+      renderPronPanel(word, sfx) + '</div>';
   }
 
   async function fetchDictionary(word) {
@@ -810,38 +931,45 @@
       (data.audio ? '<button class="mini-speak dict-audio-btn" type="button" data-action="play-audio" data-url="' + esc(data.audio) + '">🔊 사전 원어민 소리 듣기</button>' : "");
   }
 
-  async function fetchDictExtra(word, isUnknownWord, senses) {
-    if (!isUnknownWord) { fillDictExtraBlock(word, senses); return; }
+  async function fetchDictExtra(word, isUnknownWord, senses, suffix, seq) {
+    const sfx = suffix || "";
+    if (!isUnknownWord) { fillDictExtraBlock(word, senses, sfx, seq); return; }
+    const stale = () => (seq !== undefined && seq !== lookupSeq);
     try {
       const data = await fetchDictionary(word);
-      const phon = document.getElementById("word-phonetic");
+      if (stale()) return;
+      const phon = document.getElementById(searchId("word-phonetic", sfx));
       if (phon && data.phonetic) phon.textContent = data.phonetic;
       const meanings = (data.meanings || []).filter((m) => m.defs && m.defs.length).slice(0, 2);
       if (!meanings.length) throw new Error("no meanings");
-      const badgeBox = document.getElementById("word-badges-api");
+      const badgeBox = document.getElementById(searchId("word-badges-api", sfx));
       if (badgeBox) badgeBox.innerHTML = meanings.map((m) => posBadgeHtml(m.pos)).join("");
-      const loading = document.getElementById("dict-extra");
+      const loading = document.getElementById(searchId("dict-extra", sfx));
       if (loading) loading.textContent = "🇰🇷 한국어 뜻을 만드는 중…";
       await translateMeanings(meanings);
-      const list = document.getElementById("api-sense-list");
+      if (stale()) return;
+      const list = document.getElementById(searchId("api-sense-list", sfx));
       if (!list) return;
       list.innerHTML = renderApiCard(word, data, meanings);
-      currentLookup = { word: word, senses: meanings, source: "api", dictData: data };
+      if (!sfx) currentLookup = { word: word, senses: meanings, source: "api", dictData: data };
       markLookup(word);
     } catch (err) {
+      if (stale()) return;
       // 사전에 없거나 연결 실패 → AI 키가 있으면 시도, 없으면 친절한 안내 + 비슷한 단어 제안
       const aiKey = (state.settings && state.settings.aiKey || "").trim();
       if (aiKey) {
-        const loading = document.getElementById("dict-extra");
+        const loading = document.getElementById(searchId("dict-extra", sfx));
         if (loading) loading.textContent = "🤖 AI 선생님이 설명을 만들고 있어요…";
         try {
           const ai = await fetchAIWord(word, aiKey);
-          renderAIWord(word, ai);
+          if (stale()) return;
+          renderAIWord(word, ai, sfx);
           markLookup(word);
           return;
         } catch (e2) { /* 아래 공통 안내로 */ }
       }
-      showNotFound(word);
+      if (stale()) return;
+      showNotFound(word, { suffix: sfx, seq: seq });
     }
   }
 
@@ -862,7 +990,8 @@
   }
 
   /* 내장 단어 카드 하단 — 온라인 영영사전(영어 설명 + 한국어 번역) 블록 */
-  function renderOnlineDict(data, meanings) {
+  function renderOnlineDict(data, meanings, suffix) {
+    const sfx = suffix || "";
     const rows = meanings.map((m) => {
       const d = (m.defs || [])[0] || {};
       return '' +
@@ -874,7 +1003,7 @@
           (d.exampleKo ? '<p class="dm-ex-ko">' + esc(d.exampleKo) + '</p>' : "") +
         '</div>';
     }).join("");
-    return '<div class="online-dict" id="dict-extra">' +
+    return '<div class="online-dict" id="dict-extra' + sfx + '">' +
       '<div class="od-title">📖 온라인 영영사전 <span class="od-sub">(영어 + 한국어)</span></div>' +
       '<div class="od-src">Free Dictionary API의 영어 설명과 무료 번역(MyMemory)의 한국어 뜻을 짧게 줄여서 보여 줘요.</div>' +
       rows +
@@ -883,9 +1012,12 @@
   }
 
   /* 내장 단어: 발음 기호와 함께 영영사전 블록을 채워 넣어요 */
-  async function fillDictExtraBlock(word, senses) {
+  async function fillDictExtraBlock(word, senses, suffix, seq) {
+    const sfx = suffix || "";
+    const stale = () => (seq !== undefined && seq !== lookupSeq);
     try {
       const data = await fetchDictionary(word);
+      if (stale()) return;
       // 이 단어가 실제로 쓰이는 품사만, 내장 단어장에 나온 순서대로 보여 줍니다
       const wanted = {};
       const order = {};
@@ -900,33 +1032,37 @@
       const meanings = (matched.length ? matched : all).slice(0, 2);
       if (!meanings.length) throw new Error("no meanings");
       await translateDictPairs(meanings);
+      if (stale()) return;
       // 기다리는 동안 다른 단어를 찾았다면 그 카드는 그대로 둡니다
-      const card = document.getElementById("word-card");
+      const card = document.getElementById(searchId("word-card", sfx));
       if (!card || card.getAttribute("data-word") !== word) return;
-      const phon = document.getElementById("word-phonetic");
+      const phon = document.getElementById(searchId("word-phonetic", sfx));
       if (phon && data.phonetic && !phon.textContent) phon.textContent = data.phonetic;
-      const el = document.getElementById("dict-extra");
+      const el = document.getElementById(searchId("dict-extra", sfx));
       if (!el) return;
-      el.outerHTML = renderOnlineDict(data, meanings);
+      el.outerHTML = renderOnlineDict(data, meanings, sfx);
     } catch (e) {
-      const card = document.getElementById("word-card");
+      if (stale()) return;
+      const card = document.getElementById(searchId("word-card", sfx));
       if (card && card.getAttribute("data-word") !== word) return;
-      const el = document.getElementById("dict-extra");
+      const el = document.getElementById(searchId("dict-extra", sfx));
       if (el) el.remove();
     }
   }
 
-  function showNotFound(word) {
+  function notFoundCardBody(word, suffix) {
+    const sfx = suffix || "";
+    const parts = word.indexOf(" ") !== -1 ? word.split(" ") : [];
+    return '<div class="word-head"><div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3></div></div>' +
+      '<div class="sense-list"><p class="empty-note">😅 이 단어는 내장 단어장에도, 온라인 사전에도 없어요.<br>철자를 다시 한번 확인해 봐!</p>' +
+      (parts.length === 2 ? '<p class="empty-note">두 단어로 된 표현이네! <b>한 단어씩</b> 찾아볼까?</p>' : "") + '</div>' +
+      idiomsBoxHtml(word) +
+      renderPronPanel(word, sfx);
+  }
+
+  function notFoundSuggestionsHtml(word) {
     const nearest = findNearestWords(word, 52).slice(0, 4);
     const parts = word.indexOf(" ") !== -1 ? word.split(" ") : [];
-    const result = $("#word-result");
-    if (result) {
-      result.innerHTML = '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' +
-        '<div class="word-head"><div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3></div></div>' +
-        '<div class="sense-list"><p class="empty-note">😅 이 단어는 내장 단어장에도, 온라인 사전에도 없어요.<br>철자를 다시 한번 확인해 봐!</p>' +
-        (parts.length === 2 ? '<p class="empty-note">두 단어로 된 표현이네! <b>한 단어씩</b> 찾아볼까?</p>' : "") + '</div>' +
-        renderPronPanel(word) + '</div>';
-    }
     let sugHtml = "";
     if (parts.length === 2) {
       sugHtml += parts.map((p) => '<button class="suggestion-chip" type="button" data-quick="' + esc(p) + '" lang="en">🔍 ' + esc(p) + " 따로 찾아보기</button>").join("");
@@ -934,7 +1070,28 @@
     if (nearest.length) {
       sugHtml += nearest.map((n) => '<button class="suggestion-chip nearest" type="button" data-quick="' + esc(n) + '" lang="en">💡 ' + esc(n) + "</button>").join("");
     }
-    $("#word-suggestions").innerHTML = sugHtml;
+    return sugHtml;
+  }
+
+  /* opts.suffix가 있으면 두 단어 검색 중 그 카드만 바꿔 끼웁니다(다른 카드는 그대로) */
+  function showNotFound(word, opts) {
+    const o = opts || {};
+    const sfx = o.suffix || "";
+    if (o.seq !== undefined && o.seq !== lookupSeq) return;
+    if (sfx) {
+      const cardEl = document.getElementById("word-card" + sfx);
+      if (!cardEl || cardEl.getAttribute("data-word") !== word) return;
+      cardEl.innerHTML = notFoundCardBody(word, sfx);
+      const sug = $("#word-suggestions");
+      if (sug) sug.innerHTML += notFoundSuggestionsHtml(word);
+      return;
+    }
+    const result = $("#word-result");
+    if (result) {
+      result.innerHTML = '<div class="word-card" id="word-card" data-word="' + esc(word) + '">' +
+        notFoundCardBody(word, "") + '</div>';
+    }
+    $("#word-suggestions").innerHTML = notFoundSuggestionsHtml(word);
   }
 
   function findNearestWords(word, maxDist) {
@@ -989,8 +1146,9 @@
     return { pos: obj.pos || "other", ko: obj.ko || "", phrases: Array.isArray(obj.phrases) ? obj.phrases : [], use: obj.use || "", tip: obj.tip || "", ex: obj.examples || [] };
   }
 
-  function renderAIWord(word, sense) {
-    const list = document.getElementById("api-sense-list");
+  function renderAIWord(word, sense, suffix) {
+    const sfx = suffix || "";
+    const list = document.getElementById(searchId("api-sense-list", sfx));
     const html = '' +
       '<div class="sense">' +
         '<div class="sense-top">' + posBadgeHtml(sense.pos) + '</div>' +
@@ -1002,9 +1160,9 @@
       '</div>' +
       '<div class="dict-src api-note">🤖 설정에 입력한 AI 키로 만든 설명이에요. 꼭 한 번 더 확인해 봐!</div>';
     if (list) list.innerHTML = html;
-    const badges = document.getElementById("word-badges-api");
+    const badges = document.getElementById(searchId("word-badges-api", sfx));
     if (badges) badges.innerHTML = posBadgeHtml(sense.pos);
-    if (currentLookup) { currentLookup.senses = [sense]; currentLookup.source = "ai"; }
+    if (currentLookup && !sfx) { currentLookup.senses = [sense]; currentLookup.source = "ai"; }
   }
 
   /* ============================================================
@@ -1150,6 +1308,7 @@
   let recognizerMode = null;   // 'input' | 'pron'
   let recSession = 0;          // 이전 인식의 늦은 이벤트를 무시하기 위한 세션 번호
   let pronTarget = "";
+  let pronTargetBox = null; // 두 단어 카드 중 어느 카드의 발음 결과 상자인지
 
   function setMicListening(mode, on) {
     if (mode === "input") {
@@ -1164,9 +1323,15 @@
         status.textContent = on ? "🎤 듣고 있어… 영어 단어를 말해 봐!" : "";
       }
     } else if (mode === "pron") {
-      $$('[data-action="pron-check"]').forEach((btn) => btn.classList.toggle("listening", on));
-      const pronBtn = $('#pron-panel button[data-action="pron-check"]');
-      if (pronBtn) pronBtn.textContent = on ? "🎤 듣고 있어… 말해 봐!" : "🎤 내 발음 체크";
+      const pronBtns = $$('#word-result .pron-check-row [data-action="pron-check"]');
+      pronBtns.forEach((btn) => {
+        btn.classList.toggle("listening", on);
+        btn.textContent = on ? "🎤 듣고 있어… 말해 봐!" : "🎤 내 발음 체크";
+      });
+      if (!pronBtns.length) {
+        const pronBtn = $('#pron-panel button[data-action="pron-check"]');
+        if (pronBtn) pronBtn.textContent = on ? "🎤 듣고 있어… 말해 봐!" : "🎤 내 발음 체크";
+      }
     } else if (mode === "chat") {
       const chatMic = $("#chat-mic-btn");
       if (chatMic) {
@@ -1212,7 +1377,7 @@
     return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   }
 
-  function startRecognition(mode, targetWord) {
+  function startRecognition(mode, targetWord, targetBox) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       toast("이 브라우저에서는 마이크 말하기를 지원하지 않아요. 직접 입력해 봐! (Chrome·Safari 최신 버전에서 잘 돼요)");
@@ -1227,6 +1392,7 @@
     const session = ++recSession;
     recognizerMode = mode;
     pronTarget = targetWord || "";
+    pronTargetBox = targetBox || null;
 
     if (mode === "input") {
       const input = $("#word-input");
@@ -1286,7 +1452,7 @@
             if (input) input.value = spoken; // 이전 단어를 새 단어로 교체
             handleLookup(spoken);            // 바로 검색까지 실행
           } else if (mode === "pron") {
-            showPronunciationResult(pronTarget, alts);
+            showPronunciationResult(pronTarget, alts, pronTargetBox);
           } else if (mode === "chat") {
             const spoken = alts[0].replace(/\s+/g, " ").trim();
             chatSend(spoken, "voice");
@@ -1394,12 +1560,12 @@
     return { status: "try", heard: best, verdict: "한 번 더 도전해 볼까? 🌱", message: "마이크가 ‘" + best + "’라고 들었어. 너무 빠르지 않게, 한 음절씩 또박또박 말해 봐!", tips: finalTips };
   }
 
-  function showPronunciationResult(target, alts) {
+  function showPronunciationResult(target, alts, boxEl) {
     const result = evaluatePronunciation(target, alts);
     state.stats.pronChecks = (state.stats.pronChecks || 0) + 1;
     saveState();
     const newly = awardBadges();
-    const box = $("#pron-result");
+    const box = boxEl || $("#pron-result");
     if (!box) return;
     box.innerHTML = '<div class="pron-result ' + result.status + '">' +
       '<div class="pron-verdict">' + esc(result.verdict) + "</div>" +
@@ -2845,7 +3011,18 @@
       const action = btn.getAttribute("data-action");
       if (action === "speak") speak(btn.getAttribute("data-word"), parseFloat(btn.getAttribute("data-rate")) || 0.9, btn);
       else if (action === "play-audio") playAudioUrl(btn.getAttribute("data-url"));
-      else if (action === "pron-check") startRecognition("pron", btn.getAttribute("data-word"));
+      else if (action === "jump") {
+        // 두 단어 검색 상단 바로가기 칩 — 그 단어 카드로 부드럽게 이동
+        const targetId = btn.getAttribute("data-target");
+        const targetEl = targetId ? document.getElementById(targetId) : null;
+        if (targetEl && targetEl.scrollIntoView) targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      else if (action === "pron-check") {
+        // 카드가 두 개면 누른 버튼이 있는 카드의 발음 결과 상자에 보여 줍니다
+        const cardEl = btn.closest ? btn.closest(".word-card") : null;
+        const boxEl = cardEl && cardEl.querySelector ? cardEl.querySelector(".pron-result-box") : null;
+        startRecognition("pron", btn.getAttribute("data-word"), boxEl);
+      }
       else if (action === "related") {
         // 비슷한 말·반대말 칩 — 검색창을 바꾸고 바로 그 낱말의 뜻을 찾습니다
         const w = btn.getAttribute("data-word");
@@ -3012,7 +3189,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=14").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=15").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -3039,6 +3216,8 @@
     pluralize: pluralize,
     relEntry: relEntry,
     relBox: function (w, pos, syn, ant) { return relBoxHtml(w, pos, syn, ant); },
+    idioms: idiomsFor,
+    idiomsBox: idiomsBoxHtml,
     state: function () { return state; },
     // v13: 라이팅 10단계 · 친구 대화 (검증용)
     writingLevels: function () { return getWritingLevels(); },
