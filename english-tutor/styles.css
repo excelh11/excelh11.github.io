@@ -814,3 +814,114 @@ main { padding-top: 4px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ===== 라이팅 10단계 (v13) ===== */
+.writing-stage-card {
+  background: linear-gradient(155deg, #fffdf6 0%, #fff3cf 100%);
+  border-radius: var(--radius); padding: 14px 14px 12px; box-shadow: var(--shadow);
+  border: 1px solid #ffe3a0; margin-bottom: 12px;
+}
+.ws-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-stage { font-weight: 800; font-size: 0.9rem; color: #7a5400; background: #fff; border: 2px solid #ffe08a; border-radius: 999px; padding: 3px 11px; }
+.ws-stage b { font-size: 1.05rem; color: #b0460c; }
+.ws-progress-text { font-weight: 800; font-size: 0.86rem; color: #6b5a2a; }
+.ws-title { font-weight: 900; font-size: 1.14rem; margin: 8px 0 2px; letter-spacing: -0.01em; }
+.ws-focus { font-size: 0.86rem; color: #5a4a1c; font-weight: 700; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ws-sr { font-size: 0.72rem; color: #8a6100; background: #fff; border-radius: 999px; padding: 1px 8px; border: 1px solid #ffe08a; font-weight: 800; }
+.ws-bar { height: 10px; border-radius: 999px; background: #fff; border: 1px solid #ffe08a; margin-top: 9px; overflow: hidden; }
+.ws-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ffd76a, #ffb703); transition: width 0.3s ease; }
+.wq-dots { display: flex; gap: 5px; margin-top: 7px; }
+.wq-dot { flex: 1; height: 7px; border-radius: 999px; background: #e9dfc2; }
+.wq-dot.active { background: var(--primary); }
+.wq-dot.done { background: var(--mint); }
+.wlevel-scroll { display: flex; gap: 7px; overflow-x: auto; margin-top: 10px; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.wlevel-pill { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 56px; min-height: 52px; padding: 5px 8px; border-radius: 14px; border: 2px solid #f0e3bd; background: #fffdf4; font-weight: 800; color: #6b5a2a; }
+.wlevel-pill .wl-num { font-size: 1rem; line-height: 1.1; }
+.wlevel-pill .wl-title { font-size: 0.7rem; }
+.wlevel-pill.active { border-color: var(--primary); background: var(--primary-soft); color: #7a4600; box-shadow: 0 3px 0 #f0c050; }
+.wlevel-pill.cleared { border-color: #a8e6cd; background: #f4fffa; color: #0c6b4d; }
+.wlevel-pill.locked { opacity: 0.55; filter: grayscale(0.4); }
+.writing-q-card { background: linear-gradient(155deg, #ffffff 0%, #f1f9ff 100%); }
+.wq-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.wq-badge { font-size: 0.78rem; font-weight: 900; color: #075a7d; background: var(--sky-soft); border: 2px solid #b5e3f7; border-radius: 999px; padding: 2px 10px; }
+.wq-solved-mark { font-size: 0.76rem; font-weight: 800; color: var(--ink-soft); }
+.wq-solved-mark.done { color: #0c6b4d; }
+.wq-prompt { margin: 2px 0 10px; font-size: 1.08rem; font-weight: 800; color: #22305e; line-height: 1.5; }
+.wq-hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wq-hint-note { font-size: 0.76rem; color: var(--ink-soft); font-weight: 700; }
+.writing-hint-box { margin-top: 10px; display: grid; gap: 8px; }
+.writing-hint-box.hidden { display: none; }
+.wh-card { background: #fff; border: 2px solid #ffe0a8; border-radius: 14px; padding: 9px 11px; }
+.wh-card.wh-grammar { border-color: #c2d9ff; background: #f7faff; }
+.wh-tag { display: inline-block; font-size: 0.72rem; font-weight: 900; color: #9a6a00; background: #fff1c9; border-radius: 999px; padding: 1px 8px; margin-bottom: 4px; }
+.wh-card.wh-grammar .wh-tag { color: #2b4a86; background: #e3eeff; }
+.wh-chain { font-weight: 900; color: #22305e; font-size: 0.95rem; line-height: 1.5; }
+.wh-text { font-size: 0.92rem; color: #4a4426; margin-top: 3px; line-height: 1.55; }
+.hint-card.hint-order { border-color: #ffc94a; background: #fffdf4; box-shadow: 0 3px 0 #ffe08a; }
+.hint-card.hint-order .hint-text { font-weight: 800; color: #6b3d00; }
+
+/* ===== 친구 대화 (v13) ===== */
+.chat-timer-card { background: linear-gradient(155deg, #fff 0%, #ffeef7 100%); border: 1px solid #ffd3e6; border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); margin-bottom: 10px; }
+.chat-timer-card.done { background: linear-gradient(155deg, #f2fff9 0%, #fff8dc 100%); border-color: #8ee0bc; }
+.ct-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ct-label { font-weight: 800; font-size: 0.92rem; color: #7a2e58; }
+.ct-label b { font-size: 1.12rem; color: #c2185b; }
+.ct-btns { display: flex; gap: 6px; }
+.ct-btn { width: 38px; height: 38px; border-radius: 12px; border: 2px solid #ffc2dd; background: #fff; font-size: 1rem; line-height: 1; display: grid; place-items: center; font-weight: 800; color: #8a2460; }
+.ct-bar { height: 12px; border-radius: 999px; background: #ffe0ee; margin-top: 8px; overflow: hidden; }
+.ct-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #ff9ecb, #ff6b9e); transition: width 0.4s ease; }
+.chat-timer-card.done .ct-fill { background: linear-gradient(90deg, #7ee2b8, #23b98a); }
+.ct-msg { font-size: 0.84rem; font-weight: 700; color: #7a3a60; margin-top: 6px; min-height: 1.2em; }
+.ct-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-top: 4px; font-size: 0.76rem; font-weight: 800; color: var(--ink-soft); }
+.chat-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.cr-label { font-size: 0.8rem; font-weight: 900; color: #7a3a60; margin-right: 2px; }
+.cr-btn { border: 2px solid #ffd3e6; background: #fff; border-radius: 999px; padding: 5px 11px; min-height: 36px; font-weight: 800; font-size: 0.8rem; color: #8a2460; }
+.cr-btn.active { background: #ffe1ef; border-color: var(--pink); color: #a30f56; box-shadow: 0 2px 0 #f1a6c8; }
+.chat-topics { margin-bottom: 10px; }
+.chat-topics-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+.chat-topics-head .section-label { margin-bottom: 4px; }
+.chat-suggest { font-size: 0.74rem; font-weight: 800; color: #8a2460; background: #ffe9f3; border-radius: 999px; padding: 2px 9px; }
+.chat-topic-scroll { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.chat-topic-pill { scroll-snap-align: start; min-height: 44px; padding: 7px 11px; font-size: 0.84rem; }
+.chat-topic-pill.active { border-color: var(--pink); background: var(--pink-soft); box-shadow: 0 4px 0 #f1a6c8; }
+.chat-topic-pill.suggested { border-style: dashed; border-color: var(--pink); }
+.chat-log { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; min-height: 120px; }
+.chat-msg { display: flex; gap: 7px; align-items: flex-start; max-width: 100%; animation: popIn 0.2s ease; }
+.chat-msg.lily { justify-content: flex-start; }
+.chat-msg.alice { justify-content: flex-end; }
+.chat-avatar { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; background: #ffe1ef; border: 2px solid #ffc2dd; display: grid; place-items: center; font-size: 1.15rem; }
+.chat-bubble-wrap { max-width: calc(100% - 46px); min-width: 0; }
+.chat-name { font-size: 0.7rem; font-weight: 900; color: #a3265f; margin: 0 0 2px 4px; }
+.chat-bubble { background: #fff; border: 2px solid #ffd3e6; border-radius: 4px 18px 18px 18px; padding: 9px 12px; font-size: 0.99rem; font-weight: 700; color: #2c2444; line-height: 1.45; box-shadow: var(--shadow-soft); overflow-wrap: anywhere; }
+.chat-msg.alice .alice-bubble { background: #e3f5fd; border-color: #b5e3f7; border-radius: 18px 4px 18px 18px; color: #123a52; }
+.chat-msg.lily.celebrate .chat-bubble { background: linear-gradient(155deg, #fffbe3, #e8fff5); border-color: #8ee0bc; }
+.chat-bubble-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.chat-tool-btn { border: 1px solid #ffc2dd; background: #fff0f7; color: #a3265f; border-radius: 999px; padding: 4px 10px; min-height: 32px; font-size: 0.72rem; font-weight: 800; }
+.chat-tool-btn:active { background: #ffe1ef; }
+.chat-bubble.is-speaking { border-color: #ff6b9e; box-shadow: 0 0 0 3px rgba(255, 107, 158, 0.22); }
+.chat-ko { margin-top: 5px; background: #fff8e1; border: 1px dashed #e6c97a; border-radius: 10px; padding: 6px 9px; font-size: 0.84rem; font-weight: 700; color: #6b4a00; line-height: 1.45; }
+.chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chat-chips.empty { display: none; }
+.chat-chip { border: 2px solid #b5e3f7; background: var(--sky-soft); color: #075a7d; border-radius: 999px; padding: 6px 12px; min-height: 38px; font-weight: 800; font-size: 0.82rem; text-align: left; }
+.chat-chip:active { background: #cdefff; }
+.chat-input-row { display: flex; gap: 6px; align-items: stretch; }
+#chat-input { flex: 1; min-width: 0; height: 48px; border-radius: 16px; border: 3px solid #ffc2dd; background: #fff; padding: 0 12px; font-size: 1rem; font-weight: 700; }
+#chat-input:focus { outline: none; border-color: var(--pink); box-shadow: 0 0 0 4px rgba(255, 125, 184, 0.2); }
+#chat-input::placeholder { color: #b9a3ae; font-weight: 500; font-size: 0.9rem; }
+.chat-mic { width: 48px; height: 48px; flex: 0 0 48px; font-size: 20px; }
+.chat-send { flex: 0 0 auto; min-height: 48px; padding: 9px 13px; font-size: 0.9rem; border-radius: 14px; }
+.chat-foot-note { font-size: 0.76rem; color: var(--ink-soft); margin: 8px 2px 0; line-height: 1.45; }
+
+/* ===== 보상 미니 통계 ===== */
+.mini-stats { padding: 14px; }
+.mini-stat-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 0.86rem; padding: 5px 0; border-top: 1px dashed #ece5d2; }
+.mini-stat-row:first-of-type { border-top: none; }
+.mini-stat-row span { font-weight: 800; color: #4a5372; }
+.mini-stat-row b { font-weight: 800; color: #22305e; }
+
+/* 좁은 아이폰(390px)에서도 하단 메뉴 5칸이 한 줄에 들어오게 */
+@media (max-width: 430px) {
+  .bottom-nav { gap: 2px; padding-left: 4px; padding-right: 4px; }
+  .nav-btn { font-size: 0.66rem; padding: 4px 0; min-height: 52px; }
+  .nav-btn .nav-emoji { font-size: 1.22rem; }
+}
