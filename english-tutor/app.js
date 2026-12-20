@@ -208,6 +208,18 @@
      2. 상태 저장 (별·배지·노트·설정)
      ============================================================ */
   const STATE_KEY = "englishTutorState_v1";
+  function defaultWritingState() {
+    // 라이팅 10단계: level(지금 보는 단계) · maxLevel(열린 가장 높은 단계) · q(현재 문제 번호) · solved(푼 문제 id) · clearedLevels(완료한 단계)
+    return { level: 1, maxLevel: 1, q: 0, solved: {}, clearedLevels: [], levelBonus: {} };
+  }
+  function defaultChatState() {
+    // 친구 대화: date(마지막으로 센 날) · todaySeconds(오늘 대화 시간) · stamps(3분 완료 날짜) · streak(연속 일수) · log(오늘 대화) · topicId/stage/chips(진행 중인 주제)
+    return {
+      date: "", todaySeconds: 0, totalSeconds: 0, turns: 0,
+      stamps: [], streak: 0, bestStreak: 0, lastDoneDate: "", doneToday: false,
+      rateKey: "slow", log: [], topicId: null, stage: 0, chips: null, globalLast: ""
+    };
+  }
   function defaultState() {
     return {
       stars: 0,
@@ -217,7 +229,9 @@
       helperViews: {},
       stats: { lookups: 0, pronChecks: 0, sentences: 0, firstTry: 0, selfFixed: 0, adjSentences: 0, prepSentences: 0, missionsCompleted: 0 },
       settings: { aiKey: "" },
-      lastMissionId: null
+      lastMissionId: null,
+      writing: defaultWritingState(),
+      chat: defaultChatState()
     };
   }
   let state = defaultState();
@@ -233,6 +247,13 @@
         state.sentences = parsed.sentences || [];
         state.badges = parsed.badges || [];
         state.completedMissions = parsed.completedMissions || [];
+        state.writing = Object.assign(defaultWritingState(), parsed.writing || {});
+        state.writing.solved = Object.assign({}, (parsed.writing && parsed.writing.solved) || {});
+        state.writing.clearedLevels = Array.isArray(parsed.writing && parsed.writing.clearedLevels) ? parsed.writing.clearedLevels.slice() : [];
+        state.writing.levelBonus = Object.assign({}, (parsed.writing && parsed.writing.levelBonus) || {});
+        state.chat = Object.assign(defaultChatState(), parsed.chat || {});
+        state.chat.stamps = Array.isArray(parsed.chat && parsed.chat.stamps) ? parsed.chat.stamps.slice() : [];
+        state.chat.log = Array.isArray(parsed.chat && parsed.chat.log) ? parsed.chat.log.slice(-40) : [];
       }
     } catch (e) { state = defaultState(); }
   }
@@ -1146,12 +1167,24 @@
       $$('[data-action="pron-check"]').forEach((btn) => btn.classList.toggle("listening", on));
       const pronBtn = $('#pron-panel button[data-action="pron-check"]');
       if (pronBtn) pronBtn.textContent = on ? "🎤 듣고 있어… 말해 봐!" : "🎤 내 발음 체크";
+    } else if (mode === "chat") {
+      const chatMic = $("#chat-mic-btn");
+      if (chatMic) {
+        chatMic.classList.toggle("listening", on);
+        chatMic.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      const chatStatus = $("#chat-mic-status");
+      if (chatStatus) {
+        chatStatus.classList.toggle("hidden", !on);
+        chatStatus.textContent = on ? "🎤 릴리가 듣고 있어… 영어로 말해 봐!" : "";
+      }
     }
   }
 
   function resetMicUi() {
     setMicListening("input", false);
     setMicListening("pron", false);
+    setMicListening("chat", false);
   }
 
   /* 이전 인식 인스턴스의 핸들러를 떼어 낸 뒤 중단합니다. 늦게 도착하는 이벤트가 새 세션 상태를 건드리지 않게 합니다. */
@@ -1202,6 +1235,11 @@
       setMicListening("input", true);
     } else if (mode === "pron") {
       setMicListening("pron", true);
+    } else if (mode === "chat") {
+      const chatInput = $("#chat-input");
+      if (chatInput) chatInput.value = "";
+      if (typeof chatTouch === "function") chatTouch();
+      setMicListening("chat", true);
     }
 
     let tries = 0;
@@ -1249,6 +1287,9 @@
             handleLookup(spoken);            // 바로 검색까지 실행
           } else if (mode === "pron") {
             showPronunciationResult(pronTarget, alts);
+          } else if (mode === "chat") {
+            const spoken = alts[0].replace(/\s+/g, " ").trim();
+            chatSend(spoken, "voice");
           }
         } catch (e) { /* ignore */ }
       };
@@ -1471,6 +1512,20 @@
     return /^[aeiou]/.test(lower);
   }
 
+  /* 문장 분석(라이팅 채점)과 10단계 라이팅 검사가 함께 쓰는 토큰화 도우미 */
+  function expandContractions(raw) {
+    return String(raw || "")
+      .replace(/\bI'm\b/gi, "I am").replace(/\bI've\b/gi, "I have").replace(/\bI'll\b/gi, "I will")
+      .replace(/\b(he|she|it|that|there|what|who|where|how)'s\b/gi, "$1 is")
+      .replace(/\b(we|they|you)'re\b/gi, "$1 are")
+      .replace(/\b(is|are|was|were|do|does|did|have|has|could|should|would)n't\b/gi, "$1 not")
+      .replace(/\bcan't\b/gi, "can not").replace(/\bwon't\b/gi, "will not").replace(/\blet's\b/gi, "let us");
+  }
+  function tokenizeEnglish(raw) {
+    const expanded = expandContractions(raw);
+    return (expanded.match(/[A-Za-z']+/g) || []).map((w) => w.toLowerCase().replace(/^'+|'+$/g, ""));
+  }
+
   function analyzeSentence(text) {
     const raw = String(text || "").trim();
     const issues = [];
@@ -1479,13 +1534,7 @@
     if (!raw) return { empty: true, issues: [], praise: [], tokens: [], flags: {} };
 
     const origTokens = raw.match(/[A-Za-z']+/g) || [];
-    const expanded = raw
-      .replace(/\bI'm\b/gi, "I am").replace(/\bI've\b/gi, "I have").replace(/\bI'll\b/gi, "I will")
-      .replace(/\b(he|she|it|that|there|what|who|where|how)'s\b/gi, "$1 is")
-      .replace(/\b(we|they|you)'re\b/gi, "$1 are")
-      .replace(/\b(is|are|was|were|do|does|did|have|has|could|should|would)n't\b/gi, "$1 not")
-      .replace(/\bcan't\b/gi, "can not").replace(/\bwon't\b/gi, "will not").replace(/\blet's\b/gi, "let us");
-    const tokens = (expanded.match(/[A-Za-z']+/g) || []).map((w) => w.toLowerCase().replace(/^'+|'+$/g, ""));
+    const tokens = tokenizeEnglish(raw);
 
     const flags = {
       hasCap: /^[A-Z]/.test(raw.replace(/^[\s"'“(]+/, "")),
@@ -1742,163 +1791,370 @@
   }
 
   /* ============================================================
-     7. 라이팅 탭 UI
+     7. 라이팅 탭 UI (v13 — 10단계 라이팅 + 틀리면 품사 순서 힌트)
      ============================================================ */
-  const ROLE_META = {
-    noun: { label: "주인공(명사)", emoji: "🏷️", q: "누가 또는 무엇에 대해 말할까? 주인공을 골라 봐!" },
-    verb: { label: "행동(동사)", emoji: "🏃", q: "주인공이 무엇을 하거나 어떤 상태인지 골라 봐!" },
-    adj: { label: "꾸밈(형용사)", emoji: "🎨", q: "어떤지, 어떤 점이 좋은지 꾸며 주는 말을 골라 봐!" },
-    prep: { label: "장소·시간(전치사)", emoji: "🗺️", q: "어디서, 언제 하는지 알려 주는 표현을 골라 봐!" }
-  };
-  const ROLE_ORDER = ["noun", "verb", "adj", "prep"];
-  let currentMissionId = null;
-  let currentStep = 0;
-  let tray = []; // [{en, ko, role}]
-  let attempt = { checks: 0 };
+  function getWritingLevels() { return window.WRITING_LEVELS || []; }
+  function getWritingLevel(n) {
+    const list = getWritingLevels();
+    if (!list.length) return null;
+    return list[Math.max(0, Math.min(list.length - 1, (parseInt(n, 10) || 1) - 1))];
+  }
+  function clampInt(v, lo, hi) { v = parseInt(v, 10); if (isNaN(v)) v = lo; return Math.max(lo, Math.min(hi, v)); }
 
-  function getMission(id) {
-    return (window.MISSIONS || []).find((m) => m.id === id) || (window.MISSIONS || [])[0];
+  let wLevel = 1;      // 지금 보고 있는 단계 (1~10)
+  let wQ = 0;          // 지금 문제 번호 (0부터)
+  let wHintLevel = 0;  // 0: 숨김, 1: 품사 순서 힌트, 2: 문법 단서까지
+  let wAttempts = 0;   // 이 문제에서 확인 받은 횟수
+
+  function ensureWritingState() {
+    if (!state.writing) state.writing = defaultWritingState();
+    const w = state.writing;
+    if (!w.solved) w.solved = {};
+    if (!Array.isArray(w.clearedLevels)) w.clearedLevels = [];
+    if (!w.levelBonus) w.levelBonus = {};
+    return w;
+  }
+  function levelQuestions(levelId) {
+    const lv = getWritingLevel(levelId);
+    return (lv && lv.questions) || [];
+  }
+  function isQuestionSolved(qid) { return !!ensureWritingState().solved[qid]; }
+  function levelSolvedCount(levelId) {
+    return levelQuestions(levelId).filter((q) => isQuestionSolved(q.id)).length;
+  }
+  function isLevelCleared(levelId) {
+    const qs = levelQuestions(levelId);
+    return qs.length > 0 && qs.every((q) => isQuestionSolved(q.id));
+  }
+  function resetWritingAttemptState() { wHintLevel = 0; wAttempts = 0; }
+
+  /* ---- 채점기: 문제마다 정한 '품사·구조 칸(recipe)'을 문장 앞에서부터 차례로 찾고,
+          빠진 칸·바뀐 순서를 알려 줍니다. 칸이 다 차면 기존 문장 분석기로 대문자·마침표·문법까지 확인합니다. ---- */
+  function findStepMatch(step, tokens, from) {
+    const start = Math.max(0, from || 0);
+    if (step.alts) {
+      for (let a = 0; a < step.alts.length; a++) {
+        const at = String(step.alts[a]).toLowerCase().split(/\s+/).filter(Boolean);
+        if (!at.length) continue;
+        for (let i = start; i <= tokens.length - at.length; i++) {
+          let ok = true;
+          for (let j = 0; j < at.length; j++) {
+            if (tokens[i + j] !== at[j]) { ok = false; break; }
+          }
+          if (ok) return { idx: i, len: at.length };
+        }
+      }
+      return null;
+    }
+    for (let i = start; i < tokens.length; i++) {
+      const w = tokens[i];
+      if (step.be) {
+        if (["am", "is", "are", "was", "were"].indexOf(w) !== -1) return { idx: i, len: 1 };
+        continue;
+      }
+      if (step.vkind) {
+        if (isVerbToken(w) && verbKinds(w).indexOf(step.vkind) !== -1) return { idx: i, len: 1 };
+        continue;
+      }
+      if (step.anyVerb) {
+        if (isVerbToken(w) || ["am", "is", "are", "was", "were"].indexOf(w) !== -1) return { idx: i, len: 1 };
+        continue;
+      }
+      if (step.adj) {
+        if (ADJ_SET.has(w)) return { idx: i, len: 1 };
+        continue;
+      }
+    }
+    return null;
+  }
+  function stepText(st) { return st.pos + "(" + st.gloss + ")"; }
+  function recipeChain(steps) { return (steps || []).filter((s) => !s.silent).map(stepText).join(" → "); }
+  function countSentenceEnds(text) {
+    return (String(text || "").match(/[.!?]+(?=\s|$)/g) || []).length;
   }
 
-  function renderMissionList() {
-    const wrap = $("#mission-list");
-    if (!wrap) return;
-    wrap.innerHTML = (window.MISSIONS || []).map((m) => {
-      const done = state.completedMissions.indexOf(m.id) !== -1;
-      return '<button class="mission-pill' + (m.id === currentMissionId ? " active" : "") + (done ? " done" : "") + '" type="button" data-mission="' + esc(m.id) + '">' +
-        '<span class="mp-emoji" aria-hidden="true">' + m.emoji + "</span><span>" + esc(m.title) + "</span></button>";
+  function checkWritingQuestion(q, raw) {
+    const text = String(raw || "").trim();
+    const steps = (q && q.steps) || [];
+    const chain = recipeChain(steps);
+    if (!text) return { empty: true, ok: false, issues: [], missing: [], orderBreak: null, orderHint: "", chain: chain };
+    const tokens = tokenizeEnglish(text);
+    const issues = [];
+
+    if (/[가-힣]/.test(text)) {
+      issues.push({ tag: "영어로 쓰기", icon: "🇰🇷", hint: "영어 문장에는 영어 단어로 써 볼까? 한국어로 생각한 것을 영어 단어로 하나씩 바꿔 봐!" });
+    }
+    if (!tokens.length) {
+      issues.push({ tag: "영어로 쓰기", icon: "🔤", hint: "알파벳 영어 단어로 문장을 써 볼까?" });
+      return { ok: false, issues: issues, missing: [], orderBreak: null, orderHint: "", chain: chain, tokens: tokens };
+    }
+
+    let pos = 0;
+    let firstMissing = null;
+    let orderBreak = null;
+    for (let si = 0; si < steps.length; si++) {
+      const st = steps[si];
+      if (st.order === false || st.optional) {
+        const m = findStepMatch(st, tokens, 0);
+        if (!m && !st.optional && !firstMissing) firstMissing = { step: st, index: si };
+        continue;
+      }
+      const m1 = findStepMatch(st, tokens, pos);
+      if (m1) { pos = m1.idx + m1.len; continue; }
+      const mAny = findStepMatch(st, tokens, 0);
+      if (mAny) {
+        if (!orderBreak) orderBreak = { step: st, index: si };
+      } else if (!firstMissing) {
+        firstMissing = { step: st, index: si };
+      }
+    }
+
+    const missing = [];
+    steps.forEach((st, si) => {
+      if (st.optional) return;
+      if (!findStepMatch(st, tokens, 0)) missing.push({ step: st, index: si });
+    });
+
+    let orderHint = "";
+    if (missing.length || orderBreak) {
+      const stepsOut = steps.map(stepText);
+      const lead = (stepsOut.length > 1)
+        ? "여기에서는 먼저 " + stepsOut[0] + "가 오고, 그다음에 " + stepsOut[1] + "가 와요. "
+        : "여기에서는 먼저 " + stepsOut[0] + "가 와요. ";
+      let detail = "";
+      if (firstMissing) {
+        const prevSt = steps[firstMissing.index - 1];
+        if (firstMissing.index > 0 && prevSt && prevSt.order !== false) {
+          detail = "지금 쓴 문장에는 " + stepText(firstMissing.step) + "가 " + stepText(prevSt) + " 다음에 와야 하는데 빠진 것 같아. ";
+        } else {
+          detail = "지금 쓴 문장에는 " + stepText(firstMissing.step) + "가 빠진 것 같아. ";
+        }
+      } else if (orderBreak) {
+        detail = "지금 쓴 문장은 순서가 바뀌었어! " + stepText(orderBreak.step) + "의 차례를 다시 확인해 봐. ";
+      }
+      orderHint = lead + detail + "순서: " + chain + " — 이 순서로 써 보세요!";
+      issues.push({ tag: "품사 순서", icon: "🔀", hint: orderHint });
+    }
+
+    if (q && q.minSentences && countSentenceEnds(text) < q.minSentences) {
+      issues.push({ tag: "두 문장", icon: "📝", hint: q.sentencesHint || "문장을 두 개로 나눠 써 봐! 첫 문장 끝에 마침표(.)를 찍고, 두 번째 문장을 이어 써요." });
+    }
+
+    let praise = [];
+    if (!missing.length && !orderBreak) {
+      const res = analyzeSentence(text);
+      (res.issues || []).forEach((it) => {
+        if (!issues.some((x) => x.tag === it.tag && x.hint === it.hint)) {
+          issues.push({ tag: it.tag, icon: it.icon, hint: it.hint, id: it.id });
+        }
+      });
+      if (!issues.length) praise = res.praise || [];
+    }
+
+    const ok = missing.length === 0 && !orderBreak && issues.length === 0;
+    return { ok: ok, issues: issues, missing: missing, orderBreak: orderBreak, orderHint: orderHint, chain: chain, praise: praise, tokens: tokens };
+  }
+
+  function normalizeWritingCursor() {
+    const w = ensureWritingState();
+    const levels = getWritingLevels();
+    if (!levels.length) return;
+    w.maxLevel = clampInt(w.maxLevel || 1, 1, levels.length);
+    w.level = clampInt(w.level || 1, 1, w.maxLevel);
+    const lv = getWritingLevel(w.level);
+    wQ = clampInt(w.q || 0, 0, lv.questions.length - 1);
+    if (isQuestionSolved(lv.questions[wQ].id)) {
+      const nextIdx = lv.questions.findIndex((q) => !isQuestionSolved(q.id));
+      if (nextIdx !== -1) wQ = nextIdx;
+      else if (w.level < w.maxLevel) { w.level += 1; wQ = 0; }
+      else wQ = 0;
+    }
+    wLevel = w.level; w.q = wQ;
+  }
+
+  function renderWritingStage() {
+    const root = $("#writing-stage-card");
+    if (!root) return;
+    const levels = getWritingLevels();
+    if (!levels.length) { root.innerHTML = ""; return; }
+    const w = ensureWritingState();
+    const lv = getWritingLevel(wLevel);
+    const qs = lv.questions;
+    const solvedInLevel = levelSolvedCount(lv.id);
+    const pills = levels.map((L) => {
+      const unlocked = L.id <= w.maxLevel;
+      const cleared = isLevelCleared(L.id);
+      const active = L.id === wLevel;
+      return '<button class="wlevel-pill' + (active ? " active" : "") + (cleared ? " cleared" : "") + (unlocked ? "" : " locked") + '" type="button" data-writing-level="' + L.id + '"' +
+        (unlocked ? "" : " disabled") + ' aria-label="' + L.id + '단계 ' + esc(L.title) + '">' +
+        '<span class="wl-num">' + (cleared ? "⭐" : (unlocked ? L.id : "🔒")) + '</span>' +
+        '<span class="wl-title">' + L.id + '단계</span>' +
+        '</button>';
     }).join("");
+    const qDots = qs.map((q, i) => '<span class="wq-dot' + (isQuestionSolved(q.id) ? " done" : (i === wQ ? " active" : "")) + '"></span>').join("");
+    root.innerHTML = '<div class="writing-stage-card">' +
+      '<div class="ws-top">' +
+        '<div class="ws-stage">Stage <b>' + lv.id + '</b> / ' + levels.length + '</div>' +
+        '<div class="ws-progress-text">문제 ' + (wQ + 1) + ' / ' + qs.length + '</div>' +
+      '</div>' +
+      '<div class="ws-title"><span aria-hidden="true">' + lv.emoji + '</span> ' + lv.id + '단계 · ' + esc(lv.title) + '</div>' +
+      '<div class="ws-focus">🎯 ' + esc(lv.focus) + ' <span class="ws-sr">' + esc(lv.sr) + '</span></div>' +
+      '<div class="ws-bar" aria-hidden="true"><div class="ws-bar-fill" style="width:' + Math.round((solvedInLevel / Math.max(1, qs.length)) * 100) + '%"></div></div>' +
+      '<div class="wq-dots" aria-hidden="true">' + qDots + '</div>' +
+      '<div class="wlevel-scroll" role="group" aria-label="단계 고르기">' + pills + '</div>' +
+      '</div>';
   }
 
-  function renderMissionCard() {
-    const card = $("#mission-card");
-    if (!card) return;
-    const m = getMission(currentMissionId);
-    if (!m) { card.innerHTML = ""; return; }
-    const role = ROLE_ORDER[currentStep];
-    const meta = ROLE_META[role];
-    const chips = (m.chips && m.chips[role]) || [];
-    const dots = ROLE_ORDER.map((r, i) => '<span class="step-dot' + (i === currentStep ? " active" : i < currentStep ? " done" : "") + '"></span>').join("");
-    const chipHtml = chips.map((c) => {
-      const sel = tray.some((t) => t.en === c[0] && t.role === role);
-      return '<button class="role-chip' + (sel ? " selected" : "") + '" type="button" data-add-chip="' + esc(c[0]) + '" data-chip-ko="' + esc(c[1]) + '" data-role="' + role + '" aria-pressed="' + (sel ? "true" : "false") + '">' +
-        '<span class="rc-en" lang="en">' + esc(c[0]) + '</span><span class="rc-ko">' + esc(c[1]) + "</span></button>";
-    }).join("");
-    card.innerHTML = '' +
-      '<div class="mission-card">' +
-        '<h3 class="mission-title"><span aria-hidden="true">' + m.emoji + "</span> " + esc(m.title) + "</h3>" +
-        '<p class="mission-prompt">' + esc(m.prompt) + " <b>" + (m.tense === "past" ? "⏳ 지난 일이라 동사가 과거 모양이야!" : "지금 일어나는 일이야!") + "</b></p>" +
-        '<ul class="mission-questions">' + m.questions.map((q) => "<li>" + esc(q) + "</li>").join("") + "</ul>" +
-        '<div class="steps-dots" aria-hidden="true">' + dots + "</div>" +
-        '<div class="step-box">' +
-          '<div class="step-title">' + (currentStep + 1) + ". " + meta.emoji + " " + meta.label + " 고르기</div>" +
-          '<div class="step-q">' + meta.q + "</div>" +
-          '<div class="chip-grid">' + chipHtml + "</div>" +
-          '<div class="step-nav">' +
-            (currentStep > 0 ? '<button class="btn btn-soft btn-small" type="button" data-step="prev">← 이전</button>' : "<span></span>") +
-            (currentStep < ROLE_ORDER.length - 1
-              ? '<button class="btn btn-primary btn-small" type="button" data-step="next">다음 단계 →</button>'
-              : '<button class="btn btn-primary btn-small" type="button" data-step="write">문장 쓰러 가기 ✏️</button>') +
-          "</div>" +
-        "</div>" +
-        '<div class="tray">' +
-          '<div class="tray-title">🧺 내 단어 주머니 (고른 재료로 문장을 직접 만들어 봐!)</div>' +
-          (tray.length
-            ? '<div class="tray-chips">' + tray.map((t, i) => '<button class="tray-chip" type="button" data-remove-tray="' + i + '" title="눌러서 빼기">' + esc(t.en) + " <small>" + esc(t.ko) + "</small> ✕</button>").join("") + "</div>"
-            : '<div class="tray-empty">아직 고른 재료가 없어. 위의 칩을 눌러 골라 봐! (칩은 완성 문장이 아니라 재료 단어야 😊)</div>') +
-        "</div>" +
-      "</div>";
+  function renderWritingQuestion() {
+    const root = $("#writing-question-card");
+    if (!root) return;
+    const lv = getWritingLevel(wLevel);
+    const q = lv && lv.questions[wQ];
+    if (!q) { root.innerHTML = ""; return; }
+    const solved = isQuestionSolved(q.id);
+    const hintLabel = wHintLevel === 0 ? "💡 힌트 보기" : (wHintLevel === 1 ? "💡 힌트 하나 더" : "💡 힌트 다 봤어!");
+    root.innerHTML = '<div class="mission-card writing-q-card">' +
+      '<div class="wq-head"><span class="wq-badge">문제 ' + (wQ + 1) + ' / ' + lv.questions.length + '</span>' +
+        '<span class="wq-solved-mark' + (solved ? " done" : "") + '">' + (solved ? "⭐ 이미 해결한 문제" : "✍️ 새 문제") + '</span></div>' +
+      '<p class="wq-prompt">' + esc(q.prompt) + '</p>' +
+      '<div class="wq-hint-row">' +
+        '<button class="btn btn-soft btn-small" type="button" data-writing-action="hint">' + hintLabel + '</button>' +
+        '<span class="wq-hint-note">정답은 알려 주지 않아! 순서 힌트만 줄게 😊</span>' +
+      '</div>' +
+      '<div id="writing-hint-box" class="writing-hint-box"></div>' +
+      '</div>';
+    renderWritingHintBox();
   }
 
-  function resetAttempt() {
-    attempt = { checks: 0 };
+  function renderWritingHintBox() {
+    const box = $("#writing-hint-box");
+    const lv = getWritingLevel(wLevel);
+    const q = lv && lv.questions[wQ];
+    if (!box || !q) return;
+    if (wHintLevel <= 0) { box.innerHTML = ""; box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    const chain = recipeChain(q.steps);
+    const hints = q.hints || [];
+    let html = '<div class="wh-card wh-order"><div class="wh-tag">힌트 1 · 품사 순서</div>' +
+      '<div class="wh-chain">' + esc(chain) + '</div>' +
+      (hints[0] ? '<div class="wh-text">' + esc(hints[0]) + '</div>' : '') + '</div>';
+    if (wHintLevel >= 2) {
+      html += '<div class="wh-card wh-grammar"><div class="wh-tag">힌트 2 · 문법 단서와 빈칸 슬롯</div>' +
+        '<div class="wh-text">' + esc(hints[1] || "빈칸을 하나씩 채워 봐: " + chain) + '</div></div>';
+    }
+    box.innerHTML = html;
   }
 
-  function renderWritingSuccess(res, addedStars, newly, duplicate, missionBonus) {
+  function renderWritingSuccess(res, addedStars, newly, duplicate, levelBonus, levelJustCleared) {
     const fb = $("#writing-feedback");
     if (!fb) return;
+    const lv = getWritingLevel(wLevel);
+    const total = getWritingLevels().length;
+    const q = lv.questions[wQ];
     let html = '<div class="fb-card fb-success">' +
       '<div class="fb-title">🌟 문장 완성! 멋져!</div>' +
-      (addedStars > 0 ? '<div class="stars-earned" aria-label="별 ' + addedStars + '개 획득">' + "⭐".repeat(addedStars) + "</div>" : "") +
+      (addedStars > 0 ? '<div class="stars-earned" aria-label="별 ' + addedStars + '개 획득">' + "⭐".repeat(Math.min(5, addedStars)) + '</div>' : '') +
       '<p class="fb-intro">' + (duplicate
-        ? "이 문장은 이미 내 문장 노트에 있어! 새로운 문장에 도전해 볼까?"
-        : "별 " + addedStars + "개를 받았어!" + (missionBonus ? " 미션 완료 보너스 ⭐도 받았어!" : "")) + "</p>" +
-      '<div class="fb-praise"><div class="praise-title">👏 이 점이 정말 좋았어!</div><ul>' + res.praise.map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul></div>" +
-      '<p class="fb-intro" style="margin-top:8px">✍️ 더 멋지게 만들고 싶다면: 형용사를 하나 더 넣거나, 장소·시간을 전치사로 붙여 봐!</p>';
+        ? "이 문장은 이미 내 문장 노트에 있어!"
+        : "별 " + addedStars + "개를 받았어!" + (levelBonus ? " 단계 완료 보너스 ⭐도 받았어!" : "")) + '</p>' +
+      '<div class="fb-praise"><div class="praise-title">👏 이 점이 정말 좋았어!</div><ul>' +
+        (res.praise || []).map((p) => "<li>" + esc(p) + "</li>").join("") +
+        '<li>' + esc(recipeChain(q.steps)) + ' 순서를 정확하게 지켰어!</li>' +
+      '</ul></div>';
     if (newly && newly.length) {
       html += '<div class="new-badge-row">' + newly.map((b) => '<div class="new-badge">' + b.emoji + " 새 배지: " + esc(b.title) + "</div>").join("") + "</div>";
     }
-    html += '<div class="fb-actions">' +
-      '<button class="btn btn-sky btn-small" type="button" data-step="write">한 문장 더 쓰기 ✏️</button>' +
-      '<button class="btn btn-soft btn-small" type="button" data-action="next-mission">다음 미션 보기 🚀</button>' +
-      "</div></div>";
+    html += '<div class="fb-actions">';
+    if (levelJustCleared) {
+      if (lv.id < total) html += '<button class="btn btn-primary btn-small" type="button" data-writing-action="next-level">' + (lv.id + 1) + '단계 도전! 🚀</button>';
+      else html += '<button class="btn btn-primary btn-small" type="button" data-writing-action="next-level">10단계 완료! 🏆 처음부터 다시 보기</button>';
+      html += '<button class="btn btn-soft btn-small" type="button" data-writing-action="replay-level">이 단계 다시 풀기</button>';
+    } else {
+      html += '<button class="btn btn-primary btn-small" type="button" data-writing-action="next-q">다음 문제 →</button>';
+    }
+    html += "</div></div>";
     fb.innerHTML = html;
   }
 
-  function checkSentence() {
-    const input = $("#sentence-input");
-    const raw = input ? input.value : "";
-    const text = raw.trim();
+  function writingClearInput() {
+    const ta = $("#sentence-input");
+    if (ta) ta.value = "";
     const fb = $("#writing-feedback");
+    if (fb) fb.innerHTML = "";
+  }
+
+  function checkWritingNow() {
+    const input = $("#sentence-input");
+    const fb = $("#writing-feedback");
+    const text = input ? String(input.value || "").trim() : "";
+    const lv = getWritingLevel(wLevel);
+    const q = lv && lv.questions[wQ];
+    if (!q) return;
     if (!text) {
-      if (fb) fb.innerHTML = '<div class="fb-card fb-issues"><div class="fb-title">✏️ 우선 문장을 써 볼까?</div><p class="fb-intro">미션의 질문에 답하면서 영어 문장을 한 개 써 봐. 다 쓰면 ‘문장 확인 받기’를 눌러!</p></div>';
-      input && input.focus();
+      if (fb) fb.innerHTML = '<div class="fb-card fb-issues"><div class="fb-title">✏️ 우선 문장을 써 볼까?</div><p class="fb-intro">질문을 보고 영어 문장을 한 개 써 봐. 다 쓰면 ‘문장 확인 받기’를 눌러!</p></div>';
+      if (input) input.focus();
+      return;
+    }
+    wAttempts += 1;
+    const res = checkWritingQuestion(q, text);
+
+    if (!res.ok) {
+      if (wHintLevel < 1) wHintLevel = 1;
+      renderWritingQuestion();
+      const show = res.issues.slice(0, 3);
+      let html = '<div class="fb-card fb-issues">' +
+        '<div class="fb-title">🤔 스스로 생각해 볼 점이 있어!</div>' +
+        '<p class="fb-intro">정답은 알려 주지 않을 거야. 아래 품사 순서 힌트를 읽고 직접 고쳐서 다시 확인 받아 봐!</p>';
+      show.forEach((it) => {
+        html += '<div class="hint-card' + (it.tag === "품사 순서" ? " hint-order" : "") + '"><span class="hint-icon" aria-hidden="true">' + it.icon + '</span>' +
+          '<div><span class="hint-tag">' + esc(it.tag) + '</span><div class="hint-text">' + esc(it.hint) + '</div></div></div>';
+      });
+      if (res.issues.length > 3) {
+        html += '<p class="fb-more">아직 더 고치면 좋을 점이 ' + (res.issues.length - 3) + "개 더 있어. 위의 것부터 하나씩 고쳐 보자!</p>";
+      }
+      html += '<div class="fb-actions">';
+      if (wHintLevel < 2) html += '<button class="btn btn-soft btn-small" type="button" data-writing-action="hint-more">💡 힌트 하나 더 보기</button>';
+      html += '<button class="btn btn-primary btn-small" type="button" data-writing-action="focus-input">✏️ 고쳐서 다시 쓰기</button>' +
+        (show[0] && show[0].id ? '<button class="btn btn-soft btn-small" type="button" data-writing-action="helper" data-helper="' + helperIdForIssue(show[0].id) + '">📚 품사 도우미 보기</button>' : '') +
+        '</div></div>';
+      if (fb) fb.innerHTML = html;
       return;
     }
 
-    const m = getMission(currentMissionId);
-    const res = analyzeSentence(text);
-    attempt.checks = (attempt.checks || 0) + 1;
-
-    if (!res.issues.length) {
-      // 성공!
-      const normText = text.toLowerCase().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
-      const duplicate = state.sentences.some((s) => s.norm === normText);
-      let addedStars = 0;
-      let missionBonus = 0;
-      const newly = [];
+    // 성공!
+    const w = ensureWritingState();
+    const normText = text.toLowerCase().replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
+    const duplicate = state.sentences.some((s) => s.norm === normText);
+    const firstSolve = !isQuestionSolved(q.id);
+    let addedStars = 0;
+    let levelBonus = 0;
+    let levelJustCleared = false;
+    const newly = [];
+    if (firstSolve) {
+      w.solved[q.id] = true;
+      const firstTry = wAttempts === 1;
+      addedStars = firstTry ? 3 : 2;
+      state.stars += addedStars;
       if (!duplicate) {
-        const firstTry = attempt.checks === 1;
-        addedStars = firstTry ? 3 : 2;
-        state.stars += addedStars;
-        state.sentences.unshift({ text: text, missionId: m ? m.id : null, missionTitle: m ? m.title : "", stars: addedStars, date: Date.now(), norm: normText });
+        state.sentences.unshift({ text: text, missionId: "L" + lv.id, missionTitle: lv.id + "단계 · " + lv.title, stars: addedStars, date: Date.now(), norm: normText });
         state.stats.sentences += 1;
         if (firstTry) state.stats.firstTry += 1; else state.stats.selfFixed += 1;
-        if (res.flags.hasAdj) state.stats.adjSentences += 1;
-        if (res.flags.hasPrep) state.stats.prepSentences += 1;
-        if (m && state.completedMissions.indexOf(m.id) === -1) {
-          state.completedMissions.push(m.id);
-          state.stats.missionsCompleted += 1;
-          missionBonus = 1;
-          state.stars += 1;
-          addedStars += 1;
-        }
-        saveState();
-        awardBadges().forEach((b) => newly.push(b));
-        renderMissionList();
+        if (res.tokens && res.tokens.some((t) => ADJ_SET.has(t))) state.stats.adjSentences += 1;
+        if (res.tokens && res.tokens.some((t) => PREP_SET.has(t))) state.stats.prepSentences += 1;
       }
-      renderWritingSuccess(res, addedStars, newly, duplicate, missionBonus);
-      resetAttempt();
-      return;
+      if (isLevelCleared(lv.id)) {
+        levelJustCleared = true;
+        if (w.clearedLevels.indexOf(lv.id) === -1) { w.clearedLevels.push(lv.id); state.stats.missionsCompleted += 1; }
+        if (!w.levelBonus[lv.id]) { w.levelBonus[lv.id] = true; levelBonus = 1; state.stars += 1; addedStars += 1; }
+        if (lv.id === w.maxLevel && w.maxLevel < getWritingLevels().length) w.maxLevel = lv.id + 1;
+      }
+      w.level = wLevel; w.q = wQ;
+      saveState();
+      awardBadges().forEach((b) => newly.push(b));
     }
-
-    // 질문형 힌트 보여 주기 (최대 3개)
-    const show = res.issues.slice(0, 3);
-    let html = '<div class="fb-card fb-issues">' +
-      '<div class="fb-title">🤔 스스로 생각해 볼 점이 있어!</div>' +
-      '<p class="fb-intro">정답은 알려 주지 않을 거야. 아래 질문을 읽고 직접 고쳐서 다시 확인 받아 봐!</p>';
-    show.forEach((it) => {
-      html += '<div class="hint-card"><span class="hint-icon" aria-hidden="true">' + it.icon + "</span>" +
-        '<div><span class="hint-tag">' + esc(it.tag) + '</span><div class="hint-text">' + esc(it.hint) + "</div></div></div>";
-    });
-    if (res.issues.length > 3) {
-      html += '<p class="fb-more">아직 더 고치면 좋을 점이 ' + (res.issues.length - 3) + "개 더 있어. 위의 것부터 하나씩 고치고 다시 확인 받아 보자!</p>";
-    }
-    html += '<div class="fb-praise"><div class="praise-title">👏 여기까지 잘했어!</div><ul>' + res.praise.map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul></div>" +
-      '<div class="fb-actions"><button class="btn btn-primary btn-small" type="button" data-action="focus-input">✏️ 고쳐서 다시 쓰기</button>' +
-      '<button class="btn btn-soft btn-small" type="button" data-action="helper-link" data-helper="' + helperIdForIssue(show[0].id) + '">📚 품사 도우미 보기</button></div>' +
-      "</div>";
-    if (fb) fb.innerHTML = html;
+    renderWritingStage();
+    renderWritingQuestion();
+    renderWritingSuccess(res, addedStars, newly, duplicate, levelBonus, levelJustCleared);
   }
 
   function helperIdForIssue(id) {
@@ -1911,27 +2167,32 @@
     return "noun";
   }
 
-  function selectMission(id, keepTray) {
-    currentMissionId = id;
-    state.lastMissionId = id;
-    saveState();
-    currentStep = 0;
-    if (!keepTray) tray = [];
-    resetAttempt();
-    const fb = $("#writing-feedback");
-    if (fb) fb.innerHTML = "";
-    renderMissionList();
-    renderMissionCard();
+  function selectWritingQuestion(levelId, qIdx, keepCursor) {
+    const w = ensureWritingState();
+    const levels = getWritingLevels();
+    if (!levels.length) return;
+    const lv0 = getWritingLevel(levelId);
+    // 잠긴 단계(아직 못 연 단계)는 열 수 없습니다
+    const maxOpen = Math.max(1, Math.min(levels.length, w.maxLevel || 1));
+    wLevel = clampInt(levelId, 1, maxOpen);
+    wQ = clampInt(qIdx || 0, 0, (lv0 ? lv0.questions.length : 1) - 1);
+    w.level = wLevel; w.q = wQ;
+    if (!keepCursor) saveState();
+    resetWritingAttemptState();
+    writingClearInput();
+    renderWritingStage();
+    renderWritingQuestion();
   }
 
   function initWriting() {
-    const saved = state.lastMissionId && getMission(state.lastMissionId) ? state.lastMissionId : (window.MISSIONS[0] && window.MISSIONS[0].id);
-    currentMissionId = saved;
-    currentStep = 0;
-    tray = [];
-    resetAttempt();
-    renderMissionList();
-    renderMissionCard();
+    const levels = getWritingLevels();
+    if (!levels.length) return;
+    ensureWritingState();
+    normalizeWritingCursor();
+    resetWritingAttemptState();
+    writingClearInput();
+    renderWritingStage();
+    renderWritingQuestion();
   }
 
   /* ============================================================
@@ -2014,6 +2275,15 @@
       '<div class="reward-stat"><div class="rs-num">' + state.stats.sentences + '</div><div class="rs-label">✍️ 완성한 문장</div></div>' +
       '<div class="reward-stat"><div class="rs-num">' + unlocked.length + '/' + (window.BADGES || []).length + '</div><div class="rs-label">🏅 배지</div></div>' +
       "</div>";
+    const wCleared = (ensureWritingState().clearedLevels || []).length;
+    const wSolved = Object.keys(ensureWritingState().solved || {}).length;
+    const wTotalLevels = getWritingLevels().length;
+    const chatSt = ensureChatState();
+    const chatStreak = chatEffectiveStreak();
+    html += '<div class="card mini-stats"><div class="section-label">🗺️ 내 학습 지도</div>' +
+      '<div class="mini-stat-row"><span>✍️ 라이팅</span><b>' + wCleared + ' / ' + wTotalLevels + '단계 클리어 · 문제 ' + wSolved + '개 해결</b></div>' +
+      '<div class="mini-stat-row"><span>💬 친구 대화</span><b>오늘 ' + fmtTime(chatTodayClamped()) + ' / 3:00 · ' + (chatStreak > 0 ? "🔥 " + chatStreak + "일 연속" : "아직 연속 기록 없음") + ' · 스탬프 ' + (chatSt.stamps ? chatSt.stamps.length : 0) + '개</b></div>' +
+      '</div>';
     html += '<div class="card"><div class="section-label">🏅 내 배지</div><div class="badge-grid">' +
       (window.BADGES || []).map((b) => {
         const ok = unlocked.indexOf(b.id) !== -1;
@@ -2030,9 +2300,494 @@
   }
 
   /* ============================================================
+     9.5 친구 대화 (v13) — 릴리(Lily)와 하루 3분 천천히 영어 수다
+     ============================================================ */
+  const CHAT_GOAL = 180;        // 하루 목표 3분(초)
+  const CHAT_IDLE_MS = 60000;   // 60초 동안 말이 없으면 잠깐 멈춤
+  const CHAT_LOG_MAX = 40;
+  let chatTimerId = null;
+  let chatLastActiveAt = Date.now();
+  let chatManualPaused = false;
+  let chatIdlePaused = false;
+  let chatSaveTick = 0;
+  let activeTabId = "word";
+
+  function chatData() {
+    return window.LILY_CHAT || { topics: [], rates: [{ key: "slow", ko: "천천히", rate: 0.75 }], defaultRate: "slow", globalRules: [], noTopicReplies: [] };
+  }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function dateKeyOf(d) { const x = d || new Date(); return x.getFullYear() + "-" + pad2(x.getMonth() + 1) + "-" + pad2(x.getDate()); }
+  function todayKey() { return dateKeyOf(new Date()); }
+  function yesterdayKey() { const d = new Date(); d.setDate(d.getDate() - 1); return dateKeyOf(d); }
+
+  function ensureChatState() {
+    if (!state.chat) state.chat = defaultChatState();
+    const c = state.chat;
+    if (!Array.isArray(c.stamps)) c.stamps = [];
+    if (!Array.isArray(c.log)) c.log = [];
+    if (!c.rateKey) c.rateKey = chatData().defaultRate || "slow";
+    return c;
+  }
+  function chatRates() {
+    const d = chatData();
+    return (d.rates && d.rates.length) ? d.rates : [{ key: "slow", ko: "천천히", rate: 0.75 }];
+  }
+  function chatRateValue() {
+    const c = ensureChatState();
+    const list = chatRates();
+    const r = list.find((x) => x.key === c.rateKey) || list.find((x) => x.key === (chatData().defaultRate || "slow")) || list[0];
+    return (r && r.rate) || 0.75;
+  }
+  function fmtTime(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + pad2(sec % 60); }
+  function chatTodayClamped() { const c = ensureChatState(); return Math.min(CHAT_GOAL, c.todaySeconds || 0); }
+  function chatEffectiveStreak() {
+    const c = ensureChatState();
+    if (c.doneToday) return c.streak || 0;
+    if (c.lastDoneDate === yesterdayKey()) return c.streak || 0;
+    return 0;
+  }
+
+  /* 날이 바뀌면 오늘 대화만 새로 시작합니다(출석 스탬프·연속 기록·말하기 속도는 유지). */
+  function chatRollDay() {
+    const c = ensureChatState();
+    const today = todayKey();
+    if (c.date === today) return false;
+    state.chat = Object.assign(defaultChatState(), {
+      stamps: c.stamps, streak: c.streak, bestStreak: c.bestStreak, lastDoneDate: c.lastDoneDate,
+      totalSeconds: c.totalSeconds, turns: c.turns, rateKey: c.rateKey, date: today
+    });
+    saveState();
+    return true;
+  }
+
+  function chatPush(who, text, ko, opts) {
+    const c = ensureChatState();
+    const entry = { id: "m" + Date.now() + "-" + Math.floor(Math.random() * 100000), who: who, text: String(text || ""), ko: ko || "", t: Date.now() };
+    if (opts && opts.celebrate) entry.celebrate = true;
+    c.log.push(entry);
+    if (c.log.length > CHAT_LOG_MAX) c.log = c.log.slice(-CHAT_LOG_MAX);
+    return entry;
+  }
+  function chatLow(text) {
+    return " " + String(text || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  }
+  function chatRuleMatches(rule, low) {
+    return (rule.keys || []).some((k) => low.indexOf(" " + String(k).toLowerCase() + " ") !== -1);
+  }
+  function chatMatchRule(rules, low) {
+    const list = rules || [];
+    for (let i = 0; i < list.length; i++) if (chatRuleMatches(list[i], low)) return list[i];
+    return null;
+  }
+  function chatPick(arr, seed) {
+    if (!arr || !arr.length) return null;
+    return arr[Math.abs(seed) % arr.length];
+  }
+  function chatTopicById(id) { return (chatData().topics || []).find((t) => t.id === id) || null; }
+  function chatChipsForStage(topic, stageIdx) {
+    if (!topic) return null;
+    if (stageIdx <= 0) return topic.chips || [];
+    if (stageIdx < topic.stages.length) return topic.stages[stageIdx - 1].chips || null;
+    return (topic.free && topic.free.chips) || null;
+  }
+  function chatSuggestTopic() {
+    const topics = chatData().topics || [];
+    if (!topics.length) return null;
+    const s = todayKey();
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return topics[h % topics.length];
+  }
+
+  /* 앨리스의 말을 듣고 릴리가 대답할 문장을 고릅니다.
+     - 지금 주제·단계의 키워드 규칙 → 없으면 다른 주제 낱말에 반갑게 반응(단계 유지) → 없으면 부드러운 되받기(다음 단계로) */
+  function chatReply(text) {
+    const c = ensureChatState();
+    const d = chatData();
+    const raw = String(text || "").trim();
+    if (/[가-힣]/.test(raw)) {
+      return { say: "Oops! I only speak English. 😊 Can you say it in English? Try: I like it!", ko: "앗, 나는 영어만 할 수 있어! 영어로 말해 볼래? 예: I like it!" };
+    }
+    const low = chatLow(raw);
+    let topic = chatTopicById(c.topicId);
+
+    if (!topic) {
+      const hitTopic = (d.topics || []).find((t) => (t.triggers || []).some((k) => low.indexOf(" " + k + " ") !== -1));
+      if (hitTopic) { topic = hitTopic; c.topicId = hitTopic.id; c.stage = 0; }
+    }
+    if (!topic) {
+      const g0 = chatMatchRule(d.globalRules, low);
+      if (g0) return { say: g0.say, ko: g0.sayKo, chips: c.chips || null };
+      const r0 = chatPick(d.noTopicReplies, c.turns);
+      return { say: r0.say, ko: r0.sayKo, chips: (c.topicId ? c.chips : null) };
+    }
+
+    const stageIdx = Math.min(c.stage || 0, topic.stages.length);
+    const stageObj = stageIdx < topic.stages.length ? topic.stages[stageIdx] : topic.free;
+    const rule = chatMatchRule(stageObj && stageObj.rules, low);
+    if (rule) {
+      const nextStage = Math.min(topic.stages.length, stageIdx + 1);
+      c.stage = nextStage;
+      return { say: rule.say, ko: rule.sayKo, chips: chatChipsForStage(topic, nextStage), advanced: true };
+    }
+    const g = chatMatchRule(d.globalRules, low);
+    if (g && c.globalLast !== g.say) {
+      c.globalLast = g.say;
+      return { say: g.say, ko: g.sayKo, chips: c.chips || chatChipsForStage(topic, stageIdx), reacted: true };
+    }
+    const fb = chatPick(stageObj && stageObj.fallback, (c.turns || 0) + stageIdx);
+    const nextStage = Math.min(topic.stages.length, stageIdx + 1);
+    c.stage = nextStage;
+    if (fb) return { say: fb.say, ko: fb.sayKo, chips: chatChipsForStage(topic, nextStage), advanced: true };
+    return { say: "Tell me more, Alice! I'm listening. 😊", ko: "더 말해 줘, 앨리스! 잘 듣고 있어.", chips: chatChipsForStage(topic, nextStage), advanced: true };
+  }
+
+  function chatTouch() { chatLastActiveAt = Date.now(); if (chatIdlePaused) chatIdlePaused = false; }
+
+  function chatBubbleEl(msgId) {
+    try { return document.querySelector('#chat-log [data-chat-msg="' + msgId + '"] .chat-bubble'); } catch (e) { return null; }
+  }
+
+  /* 앨리스의 말을 보내고 릴리의 대답을 받습니다. 테스트에서도 이 함수를 직접 부릅니다. */
+  function chatSend(text, source) {
+    const msg = String(text || "").trim();
+    if (!msg) return null;
+    chatRollDay();
+    const c = ensureChatState();
+    chatTouch();
+    chatPush("alice", msg, "");
+    c.turns = (c.turns || 0) + 1;
+    const reply = chatReply(msg);
+    const entry = chatPush("lily", reply.say, reply.ko);
+    c.chips = reply.chips || null;
+    saveState();
+    renderChatLog();
+    renderChatChips();
+    renderChatTopics();
+    renderChatTimer();
+    if (typeof speak === "function") {
+      speak(reply.say, chatRateValue(), chatBubbleEl(entry.id));
+    }
+    return reply;
+  }
+
+  function startChatTopic(topicId) {
+    const topic = chatTopicById(topicId);
+    if (!topic) return null;
+    chatRollDay();
+    const c = ensureChatState();
+    chatTouch();
+    c.topicId = topic.id;
+    c.stage = 0;
+    c.chips = (topic.chips || []).slice();
+    const entry = chatPush("lily", topic.opener, topic.openerKo);
+    saveState();
+    renderChatLog();
+    renderChatChips();
+    renderChatTopics();
+    renderChatTimer();
+    speak(topic.opener, chatRateValue(), chatBubbleEl(entry.id));
+    return topic;
+  }
+
+  function ensureChatGreeting() {
+    const c = ensureChatState();
+    if (c.log && c.log.length) return false;
+    const d = chatData();
+    chatPush("lily", d.intro || "Hi, Alice! I'm Lily. 😊", d.introKo || "안녕, 앨리스! 나는 릴리야.");
+    chatPush("lily", d.introQuestion || "What do you want to talk about today? Pick a topic below! 👇", d.introQuestionKo || "오늘은 무슨 이야기를 해 볼까? 아래에서 주제를 골라 봐!");
+    saveState();
+    return true;
+  }
+
+  function chatTimerMessage(shown, done) {
+    if (done) return "오늘 3분 대화 완료! 🌟 계속 얘기해도 좋아!";
+    if (chatManualPaused) return "⏸ 잠깐 멈췄어! ▶를 누르면 다시 세어 줄게.";
+    if (chatIdlePaused) return "잠깐 쉬는 중이야. 말을 걸거나 주제를 고르면 다시 세어 줄게! 🙂";
+    if (shown < 30) return "조금만 더 얘기해 볼까, Alice? 나는 네 이야기가 정말 듣고 싶어! 💬";
+    if (shown < 120) return "잘하고 있어, Alice! 우리 조금만 더 얘기하자! 😊";
+    if (shown < CHAT_GOAL) return "거의 다 왔어! 3분까지 한 마디만 더! 🌟";
+    return "";
+  }
+
+  function chatCompleteDay() {
+    const c = ensureChatState();
+    if (c.doneToday) return;
+    c.doneToday = true;
+    const today = todayKey();
+    if (c.stamps.indexOf(today) === -1) c.stamps.push(today);
+    if (c.stamps.length > 90) c.stamps = c.stamps.slice(-90);
+    c.streak = (c.lastDoneDate === yesterdayKey()) ? (c.streak || 0) + 1 : 1;
+    c.lastDoneDate = today;
+    c.bestStreak = Math.max(c.bestStreak || 0, c.streak);
+    state.stars += 3;
+    saveState();
+    const newly = awardBadges();
+    const say = "Yay, Alice! You talked with me for 3 minutes today! 🌟 I'm so proud of you!";
+    const ko = "와, 앨리스! 오늘 나랑 3분이나 이야기했어! 정말 자랑스러워!";
+    const entry = chatPush("lily", say, ko, { celebrate: true });
+    renderChatLog();
+    renderChatChips();
+    renderChatTopics();
+    renderChatTimer();
+    speak(say, chatRateValue(), chatBubbleEl(entry.id));
+    toast("오늘 3분 대화 완료! 🌟 출석 스탬프를 받았어!" + (newly.length ? " 새 배지: " + newly.map((b) => b.title).join(", ") : ""));
+  }
+
+  /* 1초마다: 친구 대화 탭을 보고 있고, 60초 넘게 말이 없지 않았을 때만 오늘 대화 시간을 셉니다. */
+  function chatTick() {
+    try {
+      const c = ensureChatState();
+      if (activeTabId !== "chat") return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (chatManualPaused) return;
+      if (Date.now() - chatLastActiveAt > CHAT_IDLE_MS) {
+        if (!chatIdlePaused) { chatIdlePaused = true; renderChatTimer(); }
+        return;
+      }
+      if (chatIdlePaused) chatIdlePaused = false;
+      c.todaySeconds = (c.todaySeconds || 0) + 1;
+      c.totalSeconds = (c.totalSeconds || 0) + 1;
+      if (!c.doneToday && c.todaySeconds >= CHAT_GOAL) chatCompleteDay();
+      renderChatTimer();
+      chatSaveTick += 1;
+      if (chatSaveTick % 5 === 0) saveState();
+    } catch (e) { /* 타이머가 앱을 멈추지 않게 */ }
+  }
+
+  function renderChatTimer() {
+    const c = ensureChatState();
+    const shown = chatTodayClamped();
+    const pct = Math.round((shown / CHAT_GOAL) * 100);
+    const done = !!c.doneToday;
+    const timeEl = $("#chat-time-text");
+    if (timeEl) timeEl.textContent = fmtTime(shown);
+    const card = $("#chat-timer");
+    if (card) card.classList.toggle("done", done);
+    const fill = $("#chat-timer-fill");
+    if (fill) fill.style.width = pct + "%";
+    const bar = $("#chat-timer-bar");
+    if (bar) bar.setAttribute("aria-valuenow", String(shown));
+    const msgEl = $("#chat-timer-msg");
+    if (msgEl) msgEl.textContent = chatTimerMessage(shown, done);
+    const pauseBtn = $("#chat-pause-btn");
+    if (pauseBtn) {
+      pauseBtn.textContent = chatManualPaused ? "▶" : "⏸";
+      pauseBtn.setAttribute("aria-label", chatManualPaused ? "다시 시작" : "잠깐 멈추기");
+    }
+    const streakEl = $("#chat-streak");
+    if (streakEl) {
+      const st = chatEffectiveStreak();
+      streakEl.textContent = st > 0 ? "🔥 " + st + "일 연속!" : "🌱 오늘부터 시작!";
+    }
+    const stampsEl = $("#chat-stamps");
+    if (stampsEl) stampsEl.textContent = "출석 스탬프 " + (c.stamps ? c.stamps.length : 0) + "개" + (done ? " · 오늘 ⭐" : "");
+  }
+
+  function renderChatRate() {
+    const root = $("#chat-rate");
+    if (!root) return;
+    const c = ensureChatState();
+    root.innerHTML = '<span class="cr-label">🐢 릴리 말하기 속도</span>' + chatRates().map((r) =>
+      '<button class="cr-btn' + (r.key === c.rateKey ? " active" : "") + '" type="button" data-chat-rate="' + esc(r.key) + '" aria-pressed="' + (r.key === c.rateKey ? "true" : "false") + '">' + esc(r.ko) + '</button>'
+    ).join("");
+  }
+
+  function renderChatTopics() {
+    const root = $("#chat-topics");
+    if (!root) return;
+    const c = ensureChatState();
+    const topics = chatData().topics || [];
+    if (!topics.length) { root.innerHTML = ""; return; }
+    const suggested = chatSuggestTopic();
+    root.innerHTML = '<div class="chat-topics-head"><span class="section-label">🗂️ 오늘의 이야기 주제</span>' +
+      (suggested ? '<span class="chat-suggest">오늘의 추천: ' + suggested.emoji + " " + esc(suggested.title) + '</span>' : '') + '</div>' +
+      '<div class="chat-topic-scroll">' + topics.map((t) =>
+        '<button class="mission-pill chat-topic-pill' + (t.id === c.topicId ? " active" : "") + (suggested && t.id === suggested.id ? " suggested" : "") + '" type="button" data-chat-topic="' + esc(t.id) + '">' +
+        '<span class="mp-emoji" aria-hidden="true">' + t.emoji + '</span><span>' + esc(t.title) + '</span></button>'
+      ).join("") + '</div>';
+  }
+
+  function renderChatLog() {
+    const root = $("#chat-log");
+    if (!root) return;
+    const c = ensureChatState();
+    const d = chatData();
+    let html = "";
+    (c.log || []).forEach((m) => {
+      if (m.who === "alice") {
+        html += '<div class="chat-msg alice" data-chat-msg="' + esc(m.id) + '"><div class="chat-bubble alice-bubble" lang="en">' + esc(m.text) + '</div></div>';
+      } else {
+        html += '<div class="chat-msg lily' + (m.celebrate ? " celebrate" : "") + '" data-chat-msg="' + esc(m.id) + '">' +
+          '<div class="chat-avatar" aria-hidden="true">' + (d.emoji || "🌷") + '</div>' +
+          '<div class="chat-bubble-wrap">' +
+            '<div class="chat-name">Lily</div>' +
+            '<div class="chat-bubble" lang="en">' + esc(m.text) + '</div>' +
+            '<div class="chat-bubble-tools">' +
+              '<button class="chat-tool-btn" type="button" data-chat-action="speak" data-chat-msgid="' + esc(m.id) + '">🔊 다시 듣기</button>' +
+              (m.ko ? '<button class="chat-tool-btn" type="button" data-chat-action="ko" data-chat-msgid="' + esc(m.id) + '" aria-expanded="false">💡 뜻 살짝 보기</button>' : '') +
+            '</div>' +
+            (m.ko ? '<div class="chat-ko hidden" data-chat-ko="' + esc(m.id) + '">' + esc(m.ko) + '</div>' : '') +
+          '</div></div>';
+      }
+    });
+    root.innerHTML = html;
+    try {
+      const last = root.lastElementChild;
+      if (last && last.scrollIntoView) last.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) { /* ignore */ }
+  }
+
+  function renderChatChips() {
+    const root = $("#chat-chips");
+    if (!root) return;
+    const c = ensureChatState();
+    const chips = Array.isArray(c.chips) ? c.chips : [];
+    if (!chips.length) { root.innerHTML = ""; root.classList.add("empty"); return; }
+    root.classList.remove("empty");
+    root.innerHTML = chips.map((t) => '<button class="chat-chip" type="button" data-chat-chip="' + esc(t) + '">' + esc(t) + '</button>').join("");
+  }
+
+  function chatOnOpen() {
+    chatRollDay();
+    chatLastActiveAt = Date.now();
+    chatIdlePaused = false;
+    const fresh = ensureChatGreeting();
+    renderChatRate();
+    renderChatTopics();
+    renderChatLog();
+    renderChatChips();
+    renderChatTimer();
+    if (fresh) {
+      const c = ensureChatState();
+      if (c.log[0]) speak(c.log[0].text, chatRateValue(), chatBubbleEl(c.log[0].id));
+    }
+  }
+
+  function chatSendFromInput() {
+    const input = $("#chat-input");
+    if (!input) return;
+    const text = String(input.value || "").trim();
+    if (!text) { input.focus && input.focus(); return; }
+    input.value = "";
+    chatSend(text, "text");
+  }
+
+  function chatHandleLogClick(btn) {
+    const c = ensureChatState();
+    const id = btn.getAttribute("data-chat-msgid");
+    const action = btn.getAttribute("data-chat-action");
+    const msg = (c.log || []).find((m) => m.id === id);
+    if (!msg) return;
+    if (action === "speak") {
+      speak(msg.text, chatRateValue(), chatBubbleEl(id));
+    } else if (action === "ko") {
+      let koEl = null;
+      try { koEl = document.querySelector('#chat-log [data-chat-ko="' + id + '"]'); } catch (e) { koEl = null; }
+      if (!koEl) return;
+      const nowHidden = koEl.classList.toggle("hidden");
+      btn.setAttribute("aria-expanded", nowHidden ? "false" : "true");
+      btn.textContent = nowHidden ? "💡 뜻 살짝 보기" : "🙈 뜻 숨기기";
+    }
+  }
+
+  function bindChatEvents() {
+    const sendBtn = $("#chat-send-btn");
+    if (sendBtn) sendBtn.addEventListener("click", chatSendFromInput);
+    const input = $("#chat-input");
+    if (input) input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); chatSendFromInput(); } });
+    const micBtn = $("#chat-mic-btn");
+    if (micBtn) micBtn.addEventListener("click", () => startRecognition("chat"));
+
+    const chips = $("#chat-chips");
+    if (chips) chips.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-chat-chip]");
+      if (!b) return;
+      const text = b.getAttribute("data-chat-chip");
+      if (!text) return;
+      if (/\.\.\.$|…$/.test(text)) {
+        // 끝이 ... 인 칩은 문장을 이어 쓸 수 있게 입력창에 채워 줍니다
+        const inp = $("#chat-input");
+        if (inp) { inp.value = text.replace(/\.\.\.$/, "").replace(/…$/, "").trim() + " "; inp.focus(); }
+        chatTouch();
+        return;
+      }
+      chatSend(text, "chip");
+    });
+
+    const log = $("#chat-log");
+    if (log) log.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-chat-action]");
+      if (!b) return;
+      chatHandleLogClick(b);
+    });
+
+    const topics = $("#chat-topics");
+    if (topics) topics.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-chat-topic]");
+      if (!b) return;
+      startChatTopic(b.getAttribute("data-chat-topic"));
+    });
+
+    const rate = $("#chat-rate");
+    if (rate) rate.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-chat-rate]");
+      if (!b) return;
+      const c = ensureChatState();
+      c.rateKey = b.getAttribute("data-chat-rate") || "slow";
+      saveState();
+      renderChatRate();
+      chatTouch();
+      speak("Hi, Alice!", chatRateValue(), null);
+    });
+
+    const timer = $("#chat-timer");
+    if (timer) timer.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-chat-action]");
+      const id = b ? b.getAttribute("data-chat-action") : (e.target.closest("#chat-pause-btn") ? "pause" : (e.target.closest("#chat-reset-btn") ? "reset" : ""));
+      if (id === "pause") {
+        chatManualPaused = !chatManualPaused;
+        if (!chatManualPaused) chatTouch();
+        renderChatTimer();
+      } else if (id === "reset") {
+        if (window.confirm("오늘 대화 시간을 0부터 다시 셀까? (출석 스탬프는 그대로 남아요)")) {
+          const c = ensureChatState();
+          c.todaySeconds = 0;
+          c.doneToday = false;
+          saveState();
+          chatTouch();
+          renderChatTimer();
+        }
+      }
+    });
+
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) saveState();
+        else chatTouch();
+      });
+    }
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("beforeunload", () => saveState());
+    }
+  }
+
+  function initChat() {
+    ensureChatState();
+    chatRollDay();
+    renderChatRate();
+    renderChatTopics();
+    renderChatLog();
+    renderChatChips();
+    renderChatTimer();
+    if (!chatTimerId && typeof setInterval === "function") chatTimerId = setInterval(chatTick, 1000);
+  }
+
+  /* ============================================================
      10. 탭 전환 · 설정 · 이벤트
      ============================================================ */
   function switchTab(tabId) {
+    activeTabId = tabId;
     $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + tabId));
     $$(".nav-btn").forEach((b) => {
       const on = b.getAttribute("data-tab") === tabId;
@@ -2041,7 +2796,8 @@
     });
     if (tabId === "rewards") renderRewards();
     if (tabId === "helper" && !helperDetailId) renderHelperList();
-    if (tabId === "writing") { renderMissionList(); renderMissionCard(); }
+    if (tabId === "writing") { renderWritingStage(); renderWritingQuestion(); }
+    if (tabId === "chat") chatOnOpen();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -2102,61 +2858,69 @@
       }
     });
 
-    // 라이팅 탭
-    $("#mission-list").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-mission]");
+    // 라이팅 탭 (10단계)
+    const stageCard = $("#writing-stage-card");
+    if (stageCard) stageCard.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-writing-level]");
+      if (!b || b.disabled) return;
+      const lvId = parseInt(b.getAttribute("data-writing-level"), 10);
+      if (isNaN(lvId) || lvId > ensureWritingState().maxLevel) return;
+      selectWritingQuestion(lvId, 0);
+      const sc = $("#writing-stage-card");
+      if (sc && sc.scrollIntoView) sc.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    const qCard = $("#writing-question-card");
+    if (qCard) qCard.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-writing-action]");
       if (!b) return;
-      selectMission(b.getAttribute("data-mission"), false);
-    });
-    $("#mission-card").addEventListener("click", (e) => {
-      const addBtn = e.target.closest("[data-add-chip]");
-      if (addBtn) {
-        const en = addBtn.getAttribute("data-add-chip");
-        const ko = addBtn.getAttribute("data-chip-ko");
-        const role = addBtn.getAttribute("data-role");
-        const idx = tray.findIndex((t) => t.en === en && t.role === role);
-        if (idx === -1) tray.push({ en: en, ko: ko, role: role }); else tray.splice(idx, 1);
-        renderMissionCard();
-        return;
-      }
-      const rm = e.target.closest("[data-remove-tray]");
-      if (rm) {
-        const i = parseInt(rm.getAttribute("data-remove-tray"), 10);
-        if (!isNaN(i)) { tray.splice(i, 1); renderMissionCard(); }
-        return;
-      }
-      const stepBtn = e.target.closest("[data-step]");
-      if (stepBtn) {
-        const dir = stepBtn.getAttribute("data-step");
-        if (dir === "next") { currentStep = Math.min(ROLE_ORDER.length - 1, currentStep + 1); renderMissionCard(); }
-        else if (dir === "prev") { currentStep = Math.max(0, currentStep - 1); renderMissionCard(); }
-        else if (dir === "write") { const ta = $("#sentence-input"); if (ta) { ta.scrollIntoView({ behavior: "smooth", block: "center" }); ta.focus(); } }
+      if (b.getAttribute("data-writing-action") === "hint") {
+        wHintLevel = Math.min(2, wHintLevel + 1);
+        renderWritingQuestion();
       }
     });
-    $("#check-btn").addEventListener("click", checkSentence);
+    $("#check-btn").addEventListener("click", checkWritingNow);
+    $("#sentence-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); checkWritingNow(); } });
     $("#clear-btn").addEventListener("click", () => {
       $("#sentence-input").value = "";
       $("#writing-feedback").innerHTML = "";
-      resetAttempt();
       $("#sentence-input").focus();
     });
     $("#writing-feedback").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-action],[data-step],[data-helper-link]");
+      const btn = e.target.closest("[data-writing-action]");
       if (!btn) return;
-      const action = btn.getAttribute("data-action");
-      const step = btn.getAttribute("data-step");
-      if (step === "write") { $("#sentence-input").value = ""; $("#writing-feedback").innerHTML = ""; resetAttempt(); $("#sentence-input").focus(); $("#sentence-input").scrollIntoView({ behavior: "smooth", block: "center" }); }
-      else if (action === "focus-input") { $("#sentence-input").focus(); $("#sentence-input").scrollIntoView({ behavior: "smooth", block: "center" }); }
-      else if (action === "next-mission") {
-        const list = window.MISSIONS || [];
-        const idx = list.findIndex((m) => m.id === currentMissionId);
-        const next = list[(idx + 1) % list.length];
-        selectMission(next.id, false);
-        $("#mission-list").scrollIntoView({ behavior: "smooth", block: "start" });
-      } else if (action === "helper-link") {
+      const action = btn.getAttribute("data-writing-action");
+      const lv = getWritingLevel(wLevel);
+      if (action === "focus-input") {
+        const ta = $("#sentence-input");
+        if (ta) { ta.focus(); ta.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      } else if (action === "hint-more") {
+        wHintLevel = 2;
+        renderWritingQuestion();
+        btn.remove();
+      } else if (action === "helper") {
         openHelper(btn.getAttribute("data-helper"));
+      } else if (action === "next-q") {
+        const qs = lv.questions;
+        const unsolved = qs.findIndex((q) => !isQuestionSolved(q.id));
+        const nq = unsolved !== -1 ? unsolved : Math.min(qs.length - 1, wQ + 1);
+        selectWritingQuestion(lv.id, nq);
+        const ta = $("#sentence-input");
+        if (ta) { ta.focus(); ta.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      } else if (action === "next-level") {
+        const total = getWritingLevels().length;
+        const next = lv.id < total ? lv.id + 1 : 1;
+        selectWritingQuestion(next, 0);
+        const sc = $("#writing-stage-card");
+        if (sc && sc.scrollIntoView) sc.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (action === "replay-level") {
+        selectWritingQuestion(lv.id, 0);
+        const ta = $("#sentence-input");
+        if (ta) { ta.focus(); ta.scrollIntoView({ behavior: "smooth", block: "center" }); }
       }
     });
+
+    // 친구 대화 탭
+    bindChatEvents();
 
     // 품사 도우미
     $("#helper-root").addEventListener("click", (e) => {
@@ -2200,8 +2964,10 @@
         const keepKey = (state.settings && state.settings.aiKey) || "";
         state = defaultState();
         state.settings.aiKey = keepKey;
+        chatManualPaused = false;
         saveState();
         initWriting();
+        initChat();
         renderRewards();
         renderHelperList();
         helperDetailId = null;
@@ -2234,6 +3000,7 @@
     renderHelperQuick();
     renderHelperList();
     initWriting();
+    initChat();
     renderRewards();
     bindEvents();
 
@@ -2245,7 +3012,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=12").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=13").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -2272,6 +3039,65 @@
     pluralize: pluralize,
     relEntry: relEntry,
     relBox: function (w, pos, syn, ant) { return relBoxHtml(w, pos, syn, ant); },
-    state: function () { return state; }
+    state: function () { return state; },
+    // v13: 라이팅 10단계 · 친구 대화 (검증용)
+    writingLevels: function () { return getWritingLevels(); },
+    checkWritingQuestion: function (qOrId, text) {
+      let q = qOrId;
+      if (typeof qOrId === "string") {
+        const all = getWritingLevels();
+        for (let i = 0; i < all.length; i++) {
+          const f = all[i].questions.find((x) => x.id === qOrId);
+          if (f) { q = f; break; }
+        }
+      }
+      return checkWritingQuestion(q, text);
+    },
+    writingState: function () { return ensureWritingState(); },
+    writingCursor: function () { return { level: wLevel, q: wQ, hint: wHintLevel }; },
+    writingGoto: function (level, qIdx) { selectWritingQuestion(level, qIdx); return { level: wLevel, q: wQ }; },
+    writingSubmit: function (text) {
+      const input = $("#sentence-input");
+      if (input) input.value = text;
+      checkWritingNow();
+      return {
+        level: wLevel, q: wQ, state: ensureWritingState(),
+        feedback: ($("#writing-feedback") || {}).innerHTML || "",
+        question: ($("#writing-question-card") || {}).innerHTML || "",
+        stage: ($("#writing-stage-card") || {}).innerHTML || ""
+      };
+    },
+    writingNext: function (action) {
+      const btn = { getAttribute: function () { return action; }, remove: function () {} };
+      const lv = getWritingLevel(wLevel);
+      if (action === "next-level") { const total = getWritingLevels().length; selectWritingQuestion(lv.id < total ? lv.id + 1 : 1, 0); }
+      else if (action === "replay-level") selectWritingQuestion(lv.id, 0);
+      else if (action === "next-q") { const qs = lv.questions; const u = qs.findIndex((q) => !isQuestionSolved(q.id)); selectWritingQuestion(lv.id, u !== -1 ? u : Math.min(qs.length - 1, wQ + 1)); }
+      return { level: wLevel, q: wQ };
+    },
+    writingHint: function () { wHintLevel = Math.min(2, wHintLevel + 1); renderWritingQuestion(); return { hint: wHintLevel, box: ($("#writing-hint-box") || {}).innerHTML || "" }; },
+    chat: {
+      data: chatData,
+      send: function (t) { return chatSend(t, "test"); },
+      reply: function (t) { return chatReply(t); },
+      startTopic: function (id) { return startChatTopic(id); },
+      open: chatOnOpen,
+      tick: chatTick,
+      complete: chatCompleteDay,
+      setLastActive: function (t) { chatLastActiveAt = t; },
+      setTab: function (t) { activeTabId = t; },
+      setManualPaused: function (v) { chatManualPaused = !!v; },
+      isIdlePaused: function () { return chatIdlePaused; },
+      state: function () { return ensureChatState(); },
+      rate: chatRateValue,
+      suggest: chatSuggestTopic,
+      rollDay: chatRollDay,
+      todayKey: todayKey,
+      yesterdayKey: yesterdayKey,
+      logHtml: function () { return ($("#chat-log") || {}).innerHTML || ""; },
+      chipsHtml: function () { return ($("#chat-chips") || {}).innerHTML || ""; },
+      timerHtml: function () { return { text: ($("#chat-time-text") || {}).textContent || "", fill: (($("#chat-timer-fill") || {}).style || {}).width || "", msg: ($("#chat-timer-msg") || {}).textContent || "", streak: ($("#chat-streak") || {}).textContent || "" }; },
+      limiterOff: function () { /* noop */ }
+    }
   };
 })();
