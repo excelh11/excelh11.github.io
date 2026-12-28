@@ -834,7 +834,7 @@
       '<section class="sec sec-easy"><h3 class="sec-title">💬 쉬운 말 한 줄</h3><p class="easy-text">' + esc(p.easy) + "</p></section>" +
       (res.words.length ? '<section class="sec sec-split sec-flow"><h3 class="sec-title">🧩 어려운 말 쪼개기</h3>' +
         flowCardsHTML(res.words) +
-        '<p class="split-hint">①②③ 차례대로 읽어 봐! 낱말을 누르면 그 낱말을 자세히 풀어 줘!</p></section>' : "") +
+        '<p class="split-hint">차례대로 읽어 봐! 낱말을 누르면 그 낱말을 자세히 풀어 줘!</p></section>' : "") +
       '<section class="sec sec-detail"><h3 class="sec-title">📖 더 자세히</h3><p class="detail-text">' + esc(p.detail) + "</p></section>" +
       '<section class="sec sec-examples"><h3 class="sec-title">🎒 우리 생활 속 예시</h3>' + exampleListHTML(p.examples) + "</section>" +
       relatedHTML(p.synonyms, p.antonyms) +
