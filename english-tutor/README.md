@@ -18,6 +18,7 @@
 - 내장 단어장 **636개**(`words-a~f.js`)는 품사별 한국어 뜻, 쓰임, 팁, 예문까지 들어 있습니다. (`goodwill` 선의·명사, `gesture` 몸짓·명사+동사, `misguided` 그릇된·형용사 포함)
 - 🔎 **문장에서 품사 찾는 법** — 단어 카드마다 그 낱말이 가질 수 있는 품사별로 ‘문장 어디에 오는지(자리·모양)’를 초등 눈높이로 짧게 알려 줍니다. 명사·동사처럼 **두 가지 품사로 쓰는 낱말(`gesture`, `active` 등)** 은 상자를 더 눈에 띄게 보여 주고, `a misguided goodwill gesture`(명사)와 `He gestured to me.`(동사)처럼 같은 낱말이 쓰인 문장을 나란히 비교합니다.
 - 내장 단어장에 없는 단어는 무료 영영사전·번역 API로 찾아 짧은 한국어 뜻과 사전 예문을 보여 줍니다.
+- 🛡️ **어린이 안전 필터** — 온라인 영영사전의 정의·예문에 욕설·비속어·가운데손가락·성인/폭력/약물/자해 표현이 나오면 아이 화면에 보여 주지 않습니다. 정의가 부적절하면 그 항목을 빼고, 예문만 부적절하면 그 예문만 숨깁니다(`isKidSafeText`, `app.js`).
 - 🔁 비슷한 말(동의어)·↔️ 반대말(반의어) 칩 — 누르면 그 낱말의 뜻을 바로 이어서 보여 줍니다.
 - 📍 어디에서 많이 써요? — 품사별로 실제 자주 쓰는 짧은 영어 구절(1,814개)을 보여 주고, 눌러서 소리로 들을 수 있습니다.
 - 문장 통역은 하지 않습니다. 단어 3개 이상을 넣으면 "단어 하나만 골라 봐" 하고 막아 줍니다.
@@ -95,6 +96,7 @@ window.LILY_CHAT = { name: "Lily", intro: "Hi, Alice! I'm Lily. 😊", rates: [.
 
 - 앱 파일을 고치면 `sw.js`의 `CACHE_NAME`과 `index.html`·`app.js`의 `?v=N`을 함께 올려야 기기에 새 버전이 반영됩니다.
 - 사전 조회는 [dictionaryapi.dev](https://dictionaryapi.dev/), 번역은 [MyMemory](https://mymemory.translated.net/)를 씁니다. 두 곳 모두 API 키가 필요 없습니다.
+- 사전 응답을 화면에 보여 주기 전 `isKidSafeText()`(욕설·성인·폭력·약물 등 필터, 단어 경계 `\b` 검사)를 거칩니다. 필터 낱말을 더하거나 줄일 때는 `python3 _dev/test_v17.py`로 `class·grass·pass·assistant·grape·scrap` 같은 정상 낱말이 걸리지 않는지 확인합니다.
 - 라이팅 문제를 고치면 `writing-levels.js`의 `samples`가 채점을 통과하는지, `hints`에 정답 문장이 그대로 들어가지 않았는지 확인합니다.
 - 숙어를 고치거나 더할 때는 `_dev/build_idioms.py`의 목록을 고친 뒤 `python3 _dev/build_idioms.py`로 `idioms.js`를 다시 만들고, `python3 _dev/test_v15.py`로 검사합니다.
 

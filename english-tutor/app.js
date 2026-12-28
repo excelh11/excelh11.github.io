@@ -900,10 +900,117 @@
       renderPronPanel(word, sfx) + '</div>';
   }
 
+  /* ============================================================
+     v17 — 어린이 안전 필터 (온라인 영영사전 정의·예문)
+     - dictionaryapi.dev의 정의(definition)와 예문(example)에 욕설·비속어·가운데손가락·
+       성인/폭력/약물/자해 표현이 나오면 아이 화면에 보여 주지 않습니다.
+     - 정의 자체가 부적절하면 그 정의 항목을 빼고, 예문만 부적절하면 그 예문만 숨깁니다.
+     - 낱말 경계(\b)로 검사해 class·grass·pass·assistant·scrap·grape 등은 절대 걸리지 않게 합니다.
+     - swear(맹세하다)는 'swear an oath'처럼 정상적인 뜻은 살리고, swear + word/nonverbal 등
+       욕설 문맥만 거릅니다.
+     ============================================================ */
+  const KID_UNSAFE_PATTERNS = [
+    /* --- 욕설·비속어·욕설 언급 --- */
+    /\bfuck(?:ing|ed|s|er|ers)?\b/i,
+    /\bshit(?:ty|s|ting|ted)?\b/i,
+    /\bbullshit\b/i,
+    /\bbitch(?:y|es|ing|ed)?\b/i,
+    /\bbastard(?:s)?\b/i,
+    /\basshole(?:s)?\b/i,
+    /\bass\b/i,
+    /\bdamn(?:ed|ing|s|it)?\b/i,
+    /\bcrap(?:py|s)?\b/i,
+    /\bdick(?:head|s)?\b/i,
+    /\bcocks?\b/i,
+    /\bpuss(?:y|ies)\b/i,
+    /\bcunt(?:s)?\b/i,
+    /\bslut(?:ty|s)?\b/i,
+    /\bwhore(?:s|house)?\b/i,
+    /\bnigger(?:s)?\b/i,
+    /\bfaggot(?:s)?\b/i,
+    /\bmotherfuck\w*/i,
+    /\bpiss(?:ed|ing|es)?\b/i,
+    /\bswear\s+words?\b/i,
+    /\bnonverbal\s+swear\b/i,
+    /\bswear(?:s|ing|ed)?\s+(?:word|words|nonverbal|curse|foul|profane|obscene|bad|dirty)\b/i,
+    /\b(?:curse|foul|profane|obscene|bad|dirty|rude)\s+swear\b/i,
+    /\bcursing\b/i,
+    /\bcurse\s+words?\b/i,
+    /\bprofan(?:e|ity|ities)\b/i,
+    /\bvulgar(?:ity|ities)?\b/i,
+    /\bobscen(?:e|ity|ities)\b/i,
+    /\bexpletives?\b/i,
+    /\bmiddle[-\s]?fingers?\b/i,
+    /\bflipping\s+off\b/i,
+    /\bflip(?:ped|s)?\s+(?:sb\.?|someone|somebody|me|you|him|her|them|us|people|everyone|everybody)\s+off\b/i,
+    /\bflip\s+off\b/i,
+    /\brude\s+gestures?\b/i,
+    /\bobscene\s+gestures?\b/i,
+    /* --- 성인·폭력·약물·자해 --- */
+    /\bsex(?:y|ual|uality|ually|ualize[d]?|ism)?\b/i,
+    /\bporn(?:o|ography|ographic)?\b/i,
+    /\berotic(?:a|ism)?\b/i,
+    /\bnud(?:e|es|ity)\b/i,
+    /\bnaked(?:ness)?\b/i,
+    /\borgasms?\b/i,
+    /\bmasturbat\w*/i,
+    /\brape(?:d|s|r|ing)?\b/i,
+    /\bmolest(?:s|ed|ing|er|ers|ation)?\b/i,
+    /\bprostitut\w*/i,
+    /\bgenital(?:s|ia)?\b/i,
+    /\bpenis(?:es)?\b/i,
+    /\bvagina(?:l)?\b/i,
+    /\bbreasts?\b/i,
+    /\bboob(?:s|y|ies)?\b/i,
+    /\bsuicid(?:e|al)\b/i,
+    /\bself[-\s]?harm(?:ing)?\b/i,
+    /\bcocaine\b/i,
+    /\bheroin\b/i,
+    /\bmeth(?:amphetamine)?\b/i,
+    /\bmarijuana\b/i,
+    /\bdrunk(?:en|ard|s)?\b/i,
+    /\bmurder(?:s|ed|er|ers|ing|ous)?\b/i,
+    /\bkill(?:ing|ed|s)?\s+(?:yourself|yourselves|himself|herself|themselves|myself|ourselves|itself)\b/i,
+    /\bhang(?:ing|ed)?\s+(?:yourself|yourselves|himself|herself|themselves|myself|ourselves|itself)\b/i,
+    /\bslaughter(?:ed|ing|s|er|ers)?\b/i
+  ];
+  function isKidSafeText(text) {
+    const s = String(text || "");
+    if (!s) return true;
+    for (let i = 0; i < KID_UNSAFE_PATTERNS.length; i++) {
+      if (KID_UNSAFE_PATTERNS[i].test(s)) return false;
+    }
+    return true;
+  }
+  /* 예전에 캐시에 저장된 사전 응답도 화면에 내보내기 전에 한 번 더 걸러 냅니다 */
+  function sanitizeDictData(data) {
+    if (!data) return data;
+    const meanings = (data.meanings || []).map((m) => {
+      const defs = (m.defs || []).map((d) => {
+        const def = (d && d.definition) || "";
+        const ex = (d && d.example) || "";
+        const exSafe = isKidSafeText(ex);
+        return {
+          definition: def,
+          example: exSafe ? ex : "",
+          ko: d && d.ko,
+          exampleKo: exSafe ? (d && d.exampleKo) : ""
+        };
+      }).filter((d) => d.definition && isKidSafeText(d.definition));
+      return {
+        pos: m.pos,
+        defs: defs,
+        syn: (m.syn || []).filter((x) => isKidSafeText(x)),
+        ant: (m.ant || []).filter((x) => isKidSafeText(x))
+      };
+    }).filter((m) => m.defs.length);
+    return { word: data.word, phonetic: data.phonetic, audio: data.audio, meanings: meanings };
+  }
+
   async function fetchDictionary(word) {
     const cache = readDictCache();
     const c = cache[word];
-    if (c && c.ts && Date.now() - c.ts < 7 * 24 * 3600 * 1000) return c.data;
+    if (c && c.ts && Date.now() - c.ts < 7 * 24 * 3600 * 1000) return sanitizeDictData(c.data);
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7000);
@@ -923,16 +1030,21 @@
       const meanings = (item.meanings || []).map((m) => {
         const syn = [];
         const ant = [];
-        (m.synonyms || []).forEach((x) => syn.push(x));
-        (m.antonyms || []).forEach((x) => ant.push(x));
-        const defs = (m.definitions || []).slice(0, 2).map((d) => {
-          (d.synonyms || []).forEach((x) => syn.push(x));
-          (d.antonyms || []).forEach((x) => ant.push(x));
-          return { definition: d.definition || "", example: d.example || "" };
-        });
+        (m.synonyms || []).forEach((x) => { if (isKidSafeText(x)) syn.push(x); });
+        (m.antonyms || []).forEach((x) => { if (isKidSafeText(x)) ant.push(x); });
+        /* v17 — 부적절한 정의는 빼고, 부적절한 예문은 그 예문만 비웁니다 */
+        const defs = (m.definitions || [])
+          .filter((d) => d && d.definition && isKidSafeText(d.definition))
+          .slice(0, 2)
+          .map((d) => {
+            (d.synonyms || []).forEach((x) => { if (isKidSafeText(x)) syn.push(x); });
+            (d.antonyms || []).forEach((x) => { if (isKidSafeText(x)) ant.push(x); });
+            const ex = d.example || "";
+            return { definition: d.definition || "", example: isKidSafeText(ex) ? ex : "" };
+          });
         return { pos: m.partOfSpeech || "other", defs: defs, syn: syn, ant: ant };
       }).filter((m) => m.defs.length);
-      const data = { word: item.word || word, phonetic: phonetic, audio: audio, meanings: meanings };
+      const data = sanitizeDictData({ word: item.word || word, phonetic: phonetic, audio: audio, meanings: meanings });
       cache[word] = { ts: Date.now(), data: data };
       writeDictCache(cache);
       return data;
@@ -3323,7 +3435,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=16").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=17").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -3354,6 +3466,8 @@
     idiomsBox: idiomsBoxHtml,
     posFinder: POS_FINDER,
     posFinderBox: function (w, senses, sfx) { return grammarSlotBoxHtml(w, senses || DB[w] || [], sfx || ""); },
+    // v17: 어린이 안전 필터 (검증용)
+    isKidSafeText: isKidSafeText,
     state: function () { return state; },
     // v13: 라이팅 10단계 · 친구 대화 (검증용)
     writingLevels: function () { return getWritingLevels(); },
