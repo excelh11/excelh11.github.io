@@ -677,6 +677,10 @@
   "understand": { verb: [["understand the question", "질문을 이해하다"], ["I understand", "이해했어"]] },
   "worry": { verb: [["Don't worry", "걱정하지 마"], ["worry about the test", "시험을 걱정하다"]] },
   "because": { conj: [["because it is fun", "재미있기 때문에"], ["because I like it", "내가 좋아하기 때문에"]] },
-  "ago": { adv: [["two days ago", "이틀 전에"], ["a long time ago", "오래전에"]] }
+  "ago": { adv: [["two days ago", "이틀 전에"], ["a long time ago", "오래전에"]] },
+  /* ===== v16: 문장 자리로 품사 구별하기 ===== */
+  "goodwill": { noun: [["a goodwill gesture", "선의의 표시"], ["out of goodwill", "선의로"], ["show goodwill", "선의를 보이다"]] },
+  "gesture": { noun: [["a goodwill gesture", "선의의 표시"], ["a friendly gesture", "친근한 몸짓"], ["make a gesture", "몸짓을 하다"]], verb: [["gesture to me", "나에게 손짓하다"], ["gesture toward the door", "문 쪽으로 손짓하다"], ["to gesture", "손짓하다"]] },
+  "misguided": { adj: [["a misguided gesture", "그릇된 행동"], ["a misguided plan", "그릇된 계획"], ["a misguided effort", "잘못 이어진 노력"]] }
   };
 })();

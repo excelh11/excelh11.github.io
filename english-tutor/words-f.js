@@ -87,7 +87,19 @@
 
     /* ===== 그 밖의 품사 ===== */
     "because": [{ pos: "conj", ko: "왜냐하면, ~때문에", use: "이유를 이어서 말할 때 써요.", tip: "be-cause, '비코즈'. why에 대한 대답!", ex: [["I am happy because it is my birthday.", "오늘은 내 생일이라서 행복해요."]] }],
-    "ago": [{ pos: "adv", ko: "전에, ~전에", use: "지난 시간을 말할 때 뒤에 붙여요.", tip: "three days ago = 3일 전. ago는 항상 뒤에!", ex: [["I saw him two days ago.", "나는 이틀 전에 그를 봤어요."]] }]
+    "ago": [{ pos: "adv", ko: "전에, ~전에", use: "지난 시간을 말할 때 뒤에 붙여요.", tip: "three days ago = 3일 전. ago는 항상 뒤에!", ex: [["I saw him two days ago.", "나는 이틀 전에 그를 봤어요."]] }],
+
+    /* ===== v16: 문장 자리로 품사 구별하기 ===== */
+    "goodwill": [
+      N("선의, 좋은 마음", "아무 대가 없이 남을 돕거나 잘해 주려는 좋은 마음을 말해요. 주로 명사로만 써요.", "good(좋은) + will(마음·의지) → ‘좋은 마음’! 한 단어로 붙여 써요.", [["a goodwill gesture", "선의의 표시(몸짓)"], ["She helped us out of goodwill.", "그녀는 선의로 우리를 도왔어요."]])
+    ],
+    "gesture": [
+      N("몸짓, 손짓, 표시", "손이나 몸을 움직여 뜻을 보이는 몸짓, 또는 마음을 나타내는 행동을 말해요. 'a goodwill gesture'처럼 ‘선의의 표시’라는 뜻으로도 써요.", "ges-ture, ‘제스처’. 손을 흔드는 몸짓을 떠올려 봐!", [["a misguided goodwill gesture", "선의였지만 방향이 틀어진 행동(몸짓)"], ["He made a friendly gesture.", "그는 친근한 몸짓을 했어요."]]),
+      V("몸짓을 하다, 손짓으로 가리키다", "손이나 몸으로 ‘이쪽이야’ 하고 뜻을 보일 때 써요. 보통 gesture to / toward ~ 처럼 뒤에 to, toward가 와요.", "gesture(몸짓) + -d → gestured! He gestured to me. ‘그는 나에게 손짓했어요.’", [["He gestured to me.", "그는 나에게 손짓했어요."], ["She gestured toward the door.", "그녀는 문 쪽으로 손짓했어요."]])
+    ],
+    "misguided": [
+      A("그릇된, 잘못된 방향의", "좋은 마음이었지만 생각이나 방법이 틀려서 일이 잘못될 때 써요.", "mis-(잘못) + guided(이끌린) → ‘잘못된 쪽으로 이끌린’!", [["a misguided goodwill gesture", "선의였지만 방향이 틀어진 행동"], ["His misguided plan failed.", "그의 그릇된 계획은 실패했어요."]])
+    ]
   };
   window.WORD_DB = Object.assign(window.WORD_DB || {}, data);
 })();

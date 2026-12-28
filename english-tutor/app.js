@@ -583,15 +583,148 @@
       '</div>';
   }
 
+  /* ============================================================
+     v16 — 🔎 문장에서 품사 찾는 법 (문장 자리·모양 힌트)
+     - 품사마다 '문장에서 어느 자리에 오는지'를 9세 눈높이로 짧게 알려 줍니다.
+     - 명사·동사처럼 두 가지 이상 품사로 쓰는 낱말은 더 눈에 띄게(is-multi) 보여 주고,
+       같은 낱말이 명사로 쓰인 문장과 동사로 쓰인 문장을 나란히 놓고 구별하게 합니다.
+     ============================================================ */
+  const POS_FINDER = {
+    noun: {
+      ko: "명사", en: "noun", paren: "이름: 사람·사물·장소", emoji: "🏷️",
+      slots: ["a / the / my 같은 말 바로 뒤", "형용사 뒤 (a misguided gesture)", "문장이나 구 끝자리", "다른 명사 바로 앞 → 복합명사 (goodwill gesture = 선의의 몸짓)"]
+    },
+    verb: {
+      ko: "동사", en: "verb", paren: "행동·움직임", emoji: "🏃",
+      slots: ["주어(I / he / she / they) 바로 뒤", "-s / -ed / -ing 꼬리가 붙을 때 (He gestured to me.)", "to 바로 뒤 (to gesture)"]
+    },
+    adj: {
+      ko: "형용사", en: "adjective", paren: "모습·상태 꾸밈", emoji: "🎨",
+      slots: ["명사 바로 앞 (a misguided gesture)", "be동사(is / are / was) 뒤 (The plan was misguided.)"]
+    },
+    adv: {
+      ko: "부사", en: "adverb", paren: "언제·어디·어떻게", emoji: "🧂",
+      slots: ["동사·형용사 곁에서 '어떻게'를 더할 때", "-ly 꼬리가 붙을 때가 많아요 (quickly)"]
+    },
+    prep: {
+      ko: "전치사·조사", en: "preposition", paren: "~에, ~에서, ~로", emoji: "🗺️",
+      slots: ["명사 바로 앞에서 장소·시간·방향을 알려 줄 때 (in the box, to school)"]
+    },
+    pron: {
+      ko: "대명사", en: "pronoun", paren: "이름 대신 부름", emoji: "🙋",
+      slots: ["동사 바로 앞(주어)이나 동사·전치사 뒤에 올 때 (I, me, it)"]
+    },
+    det: {
+      ko: "한정사", en: "determiner", paren: "명사 앞에서 정해 줌", emoji: "🎩",
+      slots: ["명사 바로 앞에 올 때 (a, the, my, this)"]
+    },
+    conj: {
+      ko: "접속사", en: "conjunction", paren: "말과 말을 이어 줌", emoji: "🔗",
+      slots: ["두 단어·두 문장 사이를 이어 줄 때 (and, but, because)"]
+    },
+    interj: {
+      ko: "감탄사", en: "interjection", paren: "느낌·소리", emoji: "💬",
+      slots: ["문장 맨 앞이나 따로 느낌을 외칠 때 (Wow!, Oh!)"]
+    },
+    other: { ko: "낱말", en: "word", paren: "", emoji: "📘", slots: [] }
+  };
+  const POS_SHORT_CUE = {
+    noun: "a·형용사 뒤에 있으면 명사",
+    verb: "주어 바로 뒤에 -s/-ed 꼬리가 붙으면 동사",
+    adj: "명사 앞이나 be동사 뒤에 있으면 형용사",
+    adv: "동사·형용사 곁에 있으면 부사",
+    prep: "명사 앞이면 전치사",
+    pron: "이름 대신이면 대명사",
+    det: "명사 바로 앞이면 한정사",
+    conj: "두 말 사이를 이으면 접속사",
+    interj: "느낌을 외치면 감탄사"
+  };
+
+  /* 문장 안에서 낱말(또는 활용형)을 찾아 굵게 표시합니다 */
+  function highlightHeadword(sentence, word) {
+    const raw = String(sentence || "");
+    const w = String(word || "").toLowerCase();
+    if (!w) return esc(raw);
+    const stem = w.length > 4 ? w.replace(/e$/, "") : w;
+    const idx = raw.toLowerCase().indexOf(stem);
+    if (idx === -1) return esc(raw);
+    let end = idx + stem.length;
+    while (end < raw.length && /[a-zA-Z]/.test(raw.charAt(end))) end += 1;
+    return esc(raw.slice(0, idx)) + '<b class="pf-hi">' + esc(raw.slice(idx, end)) + "</b>" + esc(raw.slice(end));
+  }
+
+  function grammarSlotBoxHtml(word, senses, suffix) {
+    const sfx = suffix || "";
+    const posList = [];
+    const byPos = {};
+    (senses || []).forEach((s) => {
+      const key = normPos(s.pos);
+      if (!byPos[key]) { byPos[key] = s; posList.push(key); }
+    });
+    if (!posList.length) return "";
+    const isMulti = posList.length > 1;
+    const rows = posList.map((key) => {
+      const f = POS_FINDER[key] || POS_FINDER.other;
+      const slots = (f.slots || []).map((t) => "<li>" + esc(t) + "</li>").join("");
+      return '<div class="pf-row pos-' + esc(key) + '">' +
+        '<div class="pf-pos">' + f.emoji + ' <b>' + esc(f.ko) + '</b> <span class="pf-paren">(' + esc(f.en) + (f.paren ? " · " + esc(f.paren) : "") + ')</span></div>' +
+        '<ul class="pf-slots">' + slots + "</ul>" +
+        "</div>";
+    }).join("");
+    let compare = "";
+    if (isMulti) {
+      const tip = posList.map((k) => POS_SHORT_CUE[k]).filter(Boolean).join(" / ");
+      compare = '<div class="pf-compare">' +
+        '<div class="pf-compare-title">📍 같은 낱말, 다른 자리!</div>' +
+        posList.map((key) => {
+          const f = POS_FINDER[key] || POS_FINDER.other;
+          const s = byPos[key];
+          const ex = (s && s.ex && s.ex[0]) ? s.ex[0] : null;
+          return '<div class="pf-ex-row">' +
+            '<span class="pf-tag pos-' + esc(key) + '">' + f.emoji + " " + esc(f.ko) + "</span>" +
+            '<div class="pf-ex-body"><div class="pf-ex" lang="en">' + (ex ? highlightHeadword(ex[0], word) : "") + "</div>" +
+            (ex && ex[1] ? '<div class="pf-ex-ko">' + esc(ex[1]) + "</div>" : "") + "</div></div>";
+        }).join("") +
+        (tip ? '<p class="pf-compare-tip">👉 ' + esc(tip) + "!</p>" : "") +
+        "</div>";
+    } else {
+      const s = byPos[posList[0]];
+      const ex = (s && s.ex && s.ex[0]) ? s.ex[0] : null;
+      if (ex) {
+        compare = '<div class="pf-ex-row pf-single-ex">' +
+          '<span class="pf-tag pos-' + esc(posList[0]) + '">📍 문장 예시</span>' +
+          '<div class="pf-ex-body"><div class="pf-ex" lang="en">' + highlightHeadword(ex[0], word) + "</div>" +
+          (ex[1] ? '<div class="pf-ex-ko">' + esc(ex[1]) + "</div>" : "") + "</div></div>";
+      }
+    }
+    const names = posList.map((k) => (POS_FINDER[k] || POS_FINDER.other).ko);
+    const lead = isMulti
+      ? "이 낱말은 <b>" + esc(names.join("·")) + "</b> 둘 다 돼요! 문장에서 어디에 있나 보면 구별할 수 있어요."
+      : "문장에서 이 낱말이 어디에 있나 보면 <b>" + esc(names[0]) + "</b>인지 알 수 있어요.";
+    return '<div class="pos-finder-box' + (isMulti ? " is-multi" : "") + '" id="pos-finder' + sfx + '">' +
+      '<div class="pf-head">🔎 문장에서 품사 찾는 법</div>' +
+      '<p class="pf-lead">' + lead + "</p>" +
+      '<div class="pf-rows">' + rows + "</div>" +
+      compare +
+      "</div>";
+  }
+
   function renderDBResult(word, senses, lemmaNote, suffix) {
     const sfx = suffix || "";
     const badges = senses.map((s) => posBadgeHtml(s.pos)).join("");
+    const multiPosNames = [];
+    senses.forEach((s) => {
+      const key = normPos(s.pos);
+      const ko = (POS_FINDER[key] || POS_FINDER.other).ko;
+      if (multiPosNames.indexOf(ko) === -1) multiPosNames.push(ko);
+    });
     const head = '' +
       '<div class="word-head">' +
         '<div class="word-title-row"><h3 class="word-title" lang="en">' + esc(word) + '</h3>' +
           '<span class="word-phonetic" id="word-phonetic' + sfx + '"></span></div>' +
         (lemmaNote ? '<span class="lemma-note">' + esc(lemmaNote) + '</span>' : "") +
         (badges ? '<div class="word-badges">' + badges + "</div>" : "") +
+        (multiPosNames.length > 1 ? '<div class="multi-pos-note">🔎 이 낱말은 ' + esc(multiPosNames.join("·")) + ' 둘 다 돼요! 아래 <b>문장에서 품사 찾는 법</b>에서 문장 자리로 구별해 봐!</div>' : "") +
         '<div class="word-tools">' +
           '<button class="btn btn-primary btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.9">🔊 원어민 발음 듣기</button>' +
           '<button class="btn btn-soft btn-small" type="button" data-action="speak" data-word="' + esc(word) + '" data-rate="0.55">🐢 천천히 듣기</button>' +
@@ -612,6 +745,7 @@
 
     return '<div class="word-card" id="word-card' + sfx + '" data-word="' + esc(word) + '">' + head +
       '<div class="sense-list">' + senseHtml + '</div>' +
+      grammarSlotBoxHtml(word, senses, sfx) +
       idiomsBoxHtml(word) +
       renderPronPanel(word, sfx) +
       '<div class="word-foot" id="dict-extra' + sfx + '"><span class="dict-loading">📖 온라인 영영사전을 불러오는 중…</span></div>' +
@@ -3189,7 +3323,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=15").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=16").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -3218,6 +3352,8 @@
     relBox: function (w, pos, syn, ant) { return relBoxHtml(w, pos, syn, ant); },
     idioms: idiomsFor,
     idiomsBox: idiomsBoxHtml,
+    posFinder: POS_FINDER,
+    posFinderBox: function (w, senses, sfx) { return grammarSlotBoxHtml(w, senses || DB[w] || [], sfx || ""); },
     state: function () { return state; },
     // v13: 라이팅 10단계 · 친구 대화 (검증용)
     writingLevels: function () { return getWritingLevels(); },

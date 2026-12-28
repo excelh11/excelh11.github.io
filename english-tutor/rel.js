@@ -421,6 +421,9 @@
   "writer": { noun: { syn: ["author"] } },
   "wrong": { adj: { syn: ["false", "incorrect"], ant: ["right", "correct", "true"] } },
   "yes": { interj: { syn: ["yeah"], ant: ["no"] } },
-  "young": { adj: { syn: ["little"], ant: ["old"] } }
+  "young": { adj: { syn: ["little"], ant: ["old"] } },
+  "goodwill": { noun: { syn: ["kindness"], ant: ["spite"] } },
+  "gesture": { noun: { syn: ["sign", "signal"] }, verb: { syn: ["signal", "motion"] } },
+  "misguided": { adj: { syn: ["mistaken", "wrong"], ant: ["wise"] } }
   };
 })();
