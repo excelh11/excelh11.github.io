@@ -746,6 +746,29 @@
   function plainChip(label) {
     return '<span class="chip chip-plain">' + esc(label) + "</span>";
   }
+  /* v2 — 낱말 칩에 짧은 쉬운 뜻(3~5어절)을 같이 보여 줘서 누르지 않아도 바로 이해되게 */
+  function wordChipBtn(label, q, short) {
+    return '<button class="chip chip-word" type="button" data-action="lookup" data-q="' + esc(q || label) + '">' +
+      '<span class="chip-w">' + esc(label) + '</span>' +
+      (short ? '<span class="chip-s">' + esc(short) + '</span>' : '') + "</button>";
+  }
+  /* v2 — 번호·화살표 흐름 카드: ① 영감 → 좋은 생각이 톡! 처럼 한눈에 읽히는 단계 카드 */
+  var CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
+  function flowCardsHTML(words) {
+    if (!words || !words.length) return "";
+    var rows = words.map(function (m, i) {
+      var e = m.entry;
+      var num = CIRCLED.charAt(i) || String(i + 1);
+      var short = e.short || e.easy || "";
+      return '<li class="flow-row">' +
+        '<span class="flow-num" aria-hidden="true">' + num + '</span>' +
+        '<button class="flow-word" type="button" data-action="lookup" data-q="' + esc(e.word) + '">' + esc(chipLabelOf(m)) + '</button>' +
+        '<span class="flow-arrow" aria-hidden="true">→</span>' +
+        '<span class="flow-short">' + esc(short) + '</span>' +
+        '</li>';
+    }).join("");
+    return '<ol class="flow-list">' + rows + '</ol>';
+  }
   function relatedChip(label) {
     var k = compact(label);
     if (PHRASE_BY_KEY[k] || findWordExact(k)) return chipBtn(label, label);
@@ -790,6 +813,7 @@
       speakBtnHTML("all", "🔊 전체 읽어 주기") + starBtnHTML(key) + "</div></div>" +
       '<div class="card-title-row"><h2 class="card-title">' + esc(e.word) + "</h2>" +
       '<button class="speak-round" type="button" data-action="speak" data-part="title" aria-label="낱말 듣기">🔊</button></div>' +
+      (e.short ? '<p class="word-short">' + esc(e.short) + "</p>" : "") +
       '<section class="sec sec-easy"><h3 class="sec-title">💬 쉬운 말 한 줄</h3><p class="easy-text">' + esc(e.easy) + "</p></section>" +
       '<section class="sec sec-detail"><h3 class="sec-title">📖 더 자세히</h3><p class="detail-text">' + esc(e.detail) + "</p></section>" +
       '<section class="sec sec-examples"><h3 class="sec-title">🎒 우리 생활 속 예시</h3>' + exampleListHTML(e.examples) + "</section>" +
@@ -803,15 +827,15 @@
   function phraseCardHTML(res) {
     var p = res.entry;
     var key = "phrase:" + p.phrase;
-    var chips = res.words.map(function (m) { return chipBtn(chipLabelOf(m), m.entry.word); }).join("");
     return '<article class="result-card phrase-card" data-type="phrase" data-key="' + esc(key) + '">' +
       '<div class="card-top"><span class="type-badge badge-phrase">📚 어려운 문장</span><div class="card-tools">' +
       speakBtnHTML("all", "🔊 전체 읽어 주기") + starBtnHTML(key) + "</div></div>" +
       '<div class="card-title-row"><h2 class="card-title">' + esc(p.phrase) + "</h2></div>" +
       '<section class="sec sec-easy"><h3 class="sec-title">💬 쉬운 말 한 줄</h3><p class="easy-text">' + esc(p.easy) + "</p></section>" +
+      (res.words.length ? '<section class="sec sec-split sec-flow"><h3 class="sec-title">🧩 어려운 말 쪼개기</h3>' +
+        flowCardsHTML(res.words) +
+        '<p class="split-hint">①②③ 차례대로 읽어 봐! 낱말을 누르면 그 낱말을 자세히 풀어 줘!</p></section>' : "") +
       '<section class="sec sec-detail"><h3 class="sec-title">📖 더 자세히</h3><p class="detail-text">' + esc(p.detail) + "</p></section>" +
-      (chips ? '<section class="sec sec-split"><h3 class="sec-title">🧩 어려운 말 쪼개기</h3><div class="chip-row">' + chips + "</div>" +
-        '<p class="split-hint">낱말을 누르면 그 낱말만 자세히 풀어 줘!</p></section>' : "") +
       '<section class="sec sec-examples"><h3 class="sec-title">🎒 우리 생활 속 예시</h3>' + exampleListHTML(p.examples) + "</section>" +
       relatedHTML(p.synonyms, p.antonyms) +
       '<section class="sec sec-metaphor"><h3 class="sec-title">💡 기억하는 한마디</h3><p class="metaphor-text">' + esc(p.metaphor) + "</p>" +
@@ -827,19 +851,19 @@
         '<div class="mini-head"><span class="mini-num">' + (i + 1) + '</span><span class="mini-word">' + esc(chipLabelOf(m)) + "</span>" +
         '<span class="mini-headword">' + (chipLabelOf(m) !== e.word ? "→ " + esc(e.word) : "") + "</span>" +
         '<button class="speak-mini" type="button" data-action="speak" data-part="mini:' + i + '" aria-label="낱말 설명 듣기">🔊</button></div>' +
+        (e.short ? '<p class="mini-short">' + esc(e.short) + "</p>" : "") +
         '<p class="mini-easy"><b>💬 쉬운 말</b> ' + esc(e.easy) + "</p>" +
         '<p class="mini-ex"><b>🎒 예시</b> ' + esc(e.examples[0]) + "</p>" +
         '<button class="mini-more" type="button" data-action="lookup" data-q="' + esc(e.word) + '">자세히 보기 →</button>' +
         "</div>";
     }).join("");
-    var chips = res.words.map(function (m) { return chipBtn(chipLabelOf(m), m.entry.word); }).join("");
     return '<article class="result-card split-card" data-type="split" data-key="' + esc(key) + '">' +
       '<div class="card-top"><span class="type-badge badge-split">🧩 문장 쪼개기 결과</span><div class="card-tools">' +
       speakBtnHTML("all", "🔊 전체 읽어 주기") + starBtnHTML(key) + "</div></div>" +
       '<div class="card-title-row"><h2 class="card-title">문장 쪼개기 결과</h2></div>' +
       '<p class="split-original">“' + esc(res.sentence) + '”</p>' +
-      '<p class="split-lead">이 문장에서 어려운 낱말 <b>' + res.words.length + '개</b>를 찾았어! 하나씩 눌러서 뜻을 확인해 보자.</p>' +
-      '<div class="chip-row split-chips">' + chips + "</div>" +
+      '<p class="split-lead">이 문장에서 어려운 낱말 <b>' + res.words.length + '개</b>를 찾았어! 아래 차례대로 읽어 보자.</p>' +
+      '<section class="sec sec-flow">' + flowCardsHTML(res.words) + '</section>' +
       '<div class="mini-cards">' + list + "</div>" +
       '<section class="sec sec-metaphor"><h3 class="sec-title">💡 기억하는 한마디</h3><p class="metaphor-text">낱말을 하나씩 알면 긴 문장도 무섭지 않아!</p></section>' +
       "</article>";
