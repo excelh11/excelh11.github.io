@@ -1,5 +1,5 @@
 /* 쉬운말 풀이 서비스 워커 — 오프라인 앱 껍데기 캐시 (네트워크 우선) */
-const CACHE_NAME = "easy-words-v1";
+const CACHE_NAME = "easy-words-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
