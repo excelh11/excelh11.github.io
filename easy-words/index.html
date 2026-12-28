@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>쉬운말 풀이 — 어려운 말, 쉽게 풀어 줄게</title>
+  <meta name="description" content="공부하다 만나는 어려운 한국어 낱말과 문장을 초등 눈높이로 쉽게 풀어 주는 앱. 답은 알려 주지 않고 말의 뜻만 풀어 줘요.">
+  <meta name="theme-color" content="#ffb26b">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="쉬운말 풀이">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🗣️</div>
+        <div class="brand-text">
+          <h1>쉬운말 풀이</h1>
+          <p>어려운 말, 쉽게 풀어 줄게!</p>
+        </div>
+      </div>
+      <button id="help-btn" class="icon-btn" type="button" aria-label="도움말 보기" title="도움말">❓</button>
+    </header>
+
+    <main id="main">
+      <!-- ============ 찾아보기 탭 ============ -->
+      <section id="tab-home" class="tab-panel active" aria-label="찾아보기 탭">
+        <div class="hero-card">
+          <div class="hero-title">어려운 말이 나오면 물어봐! 🙋‍♀️</div>
+          <p class="hero-sub">어려운 낱말이나 문장을 <b>직접 쓰거나</b> 🎤 <b>마이크로 말해 봐.</b><br>뜻을 아주 쉽게 풀어 줄게! <b>문제의 정답은 알려 주지 않아 😊</b></p>
+
+          <button id="mic-btn" class="mic-big" type="button" aria-label="마이크로 어려운 말 말하기" aria-pressed="false">
+            <span class="mic-icon" aria-hidden="true">🎤</span>
+            <span class="mic-label">눌러서 말하기</span>
+          </button>
+          <div id="mic-status" class="mic-status hidden" role="status" aria-live="polite"></div>
+
+          <div class="input-row">
+            <input id="q-input" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                   placeholder="어려운 말을 적어 봐 (예: 영감)" aria-label="어려운 말 입력" maxlength="120">
+            <button id="q-submit" class="btn btn-go" type="button">풀어줘 ✨</button>
+          </div>
+          <div id="inapp-note" class="inapp-note hidden">
+            카카오톡 같은 앱 안에서는 마이크가 잘 안 될 수 있어요. 오른쪽 위 <b>⋯</b> 메뉴에서 <b>‘Safari로 열기’</b> 또는 <b>‘Chrome으로 열기’</b>를 눌러 봐!
+          </div>
+
+          <div class="quick-area">
+            <div class="section-mini-label">👇 눌러 보기</div>
+            <div id="quick-chips" class="chip-row" aria-label="눌러 보기 예시"></div>
+          </div>
+        </div>
+
+        <div id="guard-card" class="guard-card hidden" role="alert"></div>
+
+        <div id="result-area" aria-live="polite"></div>
+
+        <div id="recent-card" class="card recent-card hidden">
+          <div class="section-label">🕘 최근 찾은 말</div>
+          <div id="recent-chips" class="chip-row"></div>
+        </div>
+
+        <div id="help-card" class="card help-card hidden">
+          <div class="section-label">❓ 이렇게 써 봐!</div>
+          <ul class="help-list">
+            <li>🎤 <b>마이크</b>를 누르고 “영감이 무슨 뜻이야?” 하고 말해 봐.</li>
+            <li>✏️ 입력창에 어려운 낱말이나 문장을 써도 돼. (예: 탁월함, 근거를 들어 설명하다)</li>
+            <li>🧩 긴 문장을 넣으면 어려운 낱말을 하나씩 쪼개서 풀어 줘.</li>
+            <li>🔊 버튼을 누르면 쉬운 설명을 소리로 읽어 줘.</li>
+            <li>⭐ <b>저장</b>을 누르면 ‘저장한 말’ 탭에 모아 둘 수 있어.</li>
+            <li>🙅 문제의 정답이나 계산은 알려 주지 않아! 말의 뜻만 풀어 줘.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============ 저장한 말 탭 ============ -->
+      <section id="tab-saved" class="tab-panel" aria-label="저장한 말 탭">
+        <div class="section-head">
+          <h2>⭐ 저장한 말</h2>
+          <p>다시 보고 싶은 말을 모아 둔 곳이야. 이 기기에만 저장돼.</p>
+        </div>
+        <div id="saved-list" class="saved-list"></div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="아래 메뉴">
+      <button class="nav-btn active" type="button" data-tab="home" aria-label="찾아보기 탭">🔎 찾아보기</button>
+      <button class="nav-btn" type="button" data-tab="saved" aria-label="저장한 말 탭">⭐ 저장한 말 <span id="saved-count" class="badge">0</span></button>
+    </nav>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="phrases.js?v=1"></script>
+  <script src="words.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
