@@ -900,16 +900,64 @@ main { padding-top: 4px; }
 .chat-tool-btn:active { background: #ffe1ef; }
 .chat-bubble.is-speaking { border-color: #ff6b9e; box-shadow: 0 0 0 3px rgba(255, 107, 158, 0.22); }
 .chat-ko { margin-top: 5px; background: #fff8e1; border: 1px dashed #e6c97a; border-radius: 10px; padding: 6px 9px; font-size: 0.84rem; font-weight: 700; color: #6b4a00; line-height: 1.45; }
-.chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.chat-chips.empty { display: none; }
-.chat-chip { border: 2px solid #b5e3f7; background: var(--sky-soft); color: #075a7d; border-radius: 999px; padding: 6px 12px; min-height: 38px; font-weight: 800; font-size: 0.82rem; text-align: left; }
-.chat-chip:active { background: #cdefff; }
-.chat-input-row { display: flex; gap: 6px; align-items: stretch; }
-#chat-input { flex: 1; min-width: 0; height: 48px; border-radius: 16px; border: 3px solid #ffc2dd; background: #fff; padding: 0 12px; font-size: 1rem; font-weight: 700; }
-#chat-input:focus { outline: none; border-color: var(--pink); box-shadow: 0 0 0 4px rgba(255, 125, 184, 0.2); }
-#chat-input::placeholder { color: #b9a3ae; font-weight: 500; font-size: 0.9rem; }
-.chat-mic { width: 48px; height: 48px; flex: 0 0 48px; font-size: 20px; }
-.chat-send { flex: 0 0 auto; min-height: 48px; padding: 9px 13px; font-size: 0.9rem; border-radius: 14px; }
+/* ===== v18: 친구 대화 — 마이크 + 보내기만, 듣고 있어요 표시, 말한 것 미리보기 ===== */
+.chat-listen-lang { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.cll-label { font-size: 0.78rem; font-weight: 900; color: #7a3a60; margin-right: 2px; }
+.cll-btn { border: 2px solid #ffd3e6; background: #fff; border-radius: 999px; padding: 5px 13px; min-height: 38px; font-weight: 800; font-size: 0.82rem; color: #8a2460; }
+.cll-btn.active { background: #ffe1ef; border-color: var(--pink); color: #a30f56; box-shadow: 0 2px 0 #f1a6c8; }
+.chat-listening {
+  display: flex; align-items: center; gap: 10px;
+  background: #fff0f3; border: 2px solid #ff8fa3; border-radius: 16px;
+  padding: 10px 13px; margin-bottom: 10px;
+  box-shadow: 0 4px 14px rgba(224, 49, 49, 0.14);
+  animation: listenGlow 1.4s ease-in-out infinite;
+}
+@keyframes listenGlow {
+  0%, 100% { border-color: #ff8fa3; box-shadow: 0 4px 14px rgba(224, 49, 49, 0.12); }
+  50% { border-color: #e03131; box-shadow: 0 4px 20px rgba(224, 49, 49, 0.3); }
+}
+.cl-dot {
+  width: 14px; height: 14px; flex: 0 0 14px; border-radius: 50%; background: #e03131;
+  animation: listenDot 1s ease-in-out infinite;
+}
+@keyframes listenDot {
+  0% { box-shadow: 0 0 0 0 rgba(224, 49, 49, 0.55); transform: scale(1); }
+  70% { box-shadow: 0 0 0 11px rgba(224, 49, 49, 0); transform: scale(1.12); }
+  100% { box-shadow: 0 0 0 0 rgba(224, 49, 49, 0); transform: scale(1); }
+}
+.cl-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.32; }
+.cl-title { font-size: 1.05rem; font-weight: 900; color: #b3234e; }
+.cl-sub { font-size: 0.8rem; font-weight: 700; color: #9c3a5e; }
+.cl-bars { display: flex; align-items: flex-end; gap: 3px; height: 24px; flex: 0 0 auto; }
+.cl-bars i { display: block; width: 4px; height: 8px; border-radius: 99px; background: #e03131; animation: listenBar 0.9s ease-in-out infinite; }
+.cl-bars i:nth-child(1) { animation-delay: 0s; }
+.cl-bars i:nth-child(2) { animation-delay: 0.12s; }
+.cl-bars i:nth-child(3) { animation-delay: 0.24s; }
+.cl-bars i:nth-child(4) { animation-delay: 0.36s; }
+.cl-bars i:nth-child(5) { animation-delay: 0.48s; }
+@keyframes listenBar {
+  0%, 100% { height: 6px; opacity: 0.75; }
+  50% { height: 22px; opacity: 1; }
+}
+.chat-transcript {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: #e3f5fd; border: 2px solid #9bd8f5;
+  border-radius: 16px 16px 4px 16px; padding: 9px 12px; margin-bottom: 10px;
+}
+.ct-tr-label {
+  flex: 0 0 auto; margin-top: 1px; white-space: nowrap;
+  font-size: 0.72rem; font-weight: 900; color: #075a7d;
+  background: #fff; border: 1px solid #b5e3f7; border-radius: 999px; padding: 2px 8px;
+}
+.ct-tr-text { font-size: 1.02rem; font-weight: 800; color: #123a52; line-height: 1.4; overflow-wrap: anywhere; }
+.chat-composer { display: flex; gap: 10px; align-items: center; }
+.chat-mic { width: 64px; height: 64px; flex: 0 0 64px; font-size: 28px; }
+.chat-send { flex: 1; min-height: 64px; font-size: 1.06rem; font-weight: 900; border-radius: 18px; padding: 12px 16px; }
+.chat-send.has-transcript { animation: sendNudge 1.1s ease-in-out infinite; }
+@keyframes sendNudge {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
 .chat-foot-note { font-size: 0.76rem; color: var(--ink-soft); margin: 8px 2px 0; line-height: 1.45; }
 
 /* ===== 보상 미니 통계 ===== */

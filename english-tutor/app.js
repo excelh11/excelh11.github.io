@@ -213,11 +213,11 @@
     return { level: 1, maxLevel: 1, q: 0, solved: {}, clearedLevels: [], levelBonus: {} };
   }
   function defaultChatState() {
-    // 친구 대화: date(마지막으로 센 날) · todaySeconds(오늘 대화 시간) · stamps(3분 완료 날짜) · streak(연속 일수) · log(오늘 대화) · topicId/stage/chips(진행 중인 주제)
+    // 친구 대화: date(마지막으로 센 날) · todaySeconds(오늘 대화 시간) · stamps(3분 완료 날짜) · streak(연속 일수) · log(오늘 대화) · topicId/stage(진행 중인 주제) · listenLang(마이크로 듣는 말: en/ko)
     return {
       date: "", todaySeconds: 0, totalSeconds: 0, turns: 0,
       stamps: [], streak: 0, bestStreak: 0, lastDoneDate: "", doneToday: false,
-      rateKey: "slow", log: [], topicId: null, stage: 0, chips: null, globalLast: ""
+      rateKey: "slow", log: [], topicId: null, stage: 0, chips: null, globalLast: "", listenLang: "en"
     };
   }
   function defaultState() {
@@ -1424,16 +1424,74 @@
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }
 
+  /* v18: 목소리 고르기 — 기기에 있는 목소리 중 가장 또렷하고 따뜻한 영어(여성/아이 친화) 목소리를 고릅니다.
+     - iOS/macOS: Samantha(가장 자연스러운 기본 en-US) · Ava/Allison/Susan/Zoe · Karen(en-AU) · Moira/Tessa(en-GB)
+     - Chrome/Android/Windows: Google US English · Microsoft Aria/Jenny/Ana · Zira
+     - 효과음 같은 목소리(Albert·Bad News·Bubbles·Fred·Whisper 등)는 피합니다. */
+  const VOICE_AVOID = /(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy|grandma|grandpa|rocko|shelley|sandy|flo|eddy|reed|bruce|filiz|yuri|pipe)/i;
+  const VOICE_LOVE = [
+    { re: /(samantha|google us english|aria|jenny|ana|ava|allison|susan|zoe|nicky|joelle|kendra|serena|michelle|emma|sara|zira)/i, pts: 120 },
+    { re: /(karen|moira|tessa|fiona|isabella|libby|sonia|hazel|nora|martha|catherine)/i, pts: 80 },
+    { re: /(alex|daniel|thomas|oliver|arthur|aaron|eric|guy|david|mark|ryan|george)/i, pts: 30 }
+  ];
+  const KO_VOICE_LOVE = /(yuna|sora|kyung|young|mina|jiyoung|sunhi|한국의|korean)/i;
+
   function pickEnglishVoice() {
     if (!voicesCache.length) loadVoices();
-    const en = voicesCache.filter((v) => /^en[-_]?/i.test(v.lang || "") || (v.lang || "").toLowerCase().indexOf("en") === 0);
-    const us = en.filter((v) => /en[-_]us/i.test(v.lang || ""));
-    const prefer = ["samantha", "google us english", "aria", "jenny", "zira", "alex", "daniel", "karen", "moira"];
-    for (const name of prefer) {
-      const hit = (us.length ? us : en).find((v) => (v.name || "").toLowerCase().indexOf(name) !== -1);
-      if (hit) return hit;
+    const en = voicesCache.filter((v) => /^en([-_]|$)/i.test(v.lang || "") || /^en/i.test(v.lang || ""));
+    if (!en.length) return null;
+    let best = null, bestScore = -Infinity;
+    en.forEach((v, i) => {
+      const name = String(v.name || "");
+      if (VOICE_AVOID.test(name)) return;
+      const lang = String(v.lang || "").toLowerCase().replace("_", "-");
+      let sc = 10;
+      if (lang.indexOf("en-us") === 0) sc += 40;
+      else if (/^en-(gb|au|ca|ie|nz)/.test(lang)) sc += 15;
+      for (const rule of VOICE_LOVE) { if (rule.re.test(name)) { sc += rule.pts; break; } }
+      if (/enhanced|premium|natural|neural/i.test(name)) sc += 25;
+      if (v.localService) sc += 5;
+      sc -= i * 0.01; // 같은 점수면 먼저 나온 목소리(기기 기본 순서)를 살짝 선호
+      if (sc > bestScore) { bestScore = sc; best = v; }
+    });
+    return best || en[0] || null;
+  }
+
+  function pickKoreanVoice() {
+    if (!voicesCache.length) loadVoices();
+    const ko = voicesCache.filter((v) => /^ko([-_]|$)/i.test(v.lang || "") || /^ko/i.test(v.lang || ""));
+    if (!ko.length) return null;
+    let best = null, bestScore = -Infinity;
+    ko.forEach((v, i) => {
+      const name = String(v.name || "");
+      let sc = 10 + (/ko-kr/i.test(String(v.lang || "").replace("_", "-")) ? 30 : 0);
+      if (KO_VOICE_LOVE.test(name)) sc += 80;
+      if (v.localService) sc += 5;
+      sc -= i * 0.01;
+      if (sc > bestScore) { bestScore = sc; best = v; }
+    });
+    return best || ko[0] || null;
+  }
+
+  /* v18: 말할 문장을 언어별로 나눕니다 — 한글은 한국어 목소리(ko-KR), 나머지는 영어 목소리(en-US).
+     한국어 낱말이 영어 목소리로 어색하게 읽히지 않게 한국어 부분은 따로 한국어 목소리로 읽습니다. */
+  function splitSpeechText(text) {
+    const out = [];
+    const push = (s, ko) => {
+      const t = String(s || "").replace(/\s+/g, " ").trim();
+      if (!t || !/[A-Za-z0-9가-힣]/.test(t)) return;
+      out.push({ text: t, lang: ko ? "ko-KR" : "en-US" });
+    };
+    const re = /([가-힣ㄱ-ㅎㅏ-ㅣ]+(?:\s*[가-힣ㄱ-ㅎㅏ-ㅣ]+)*)/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) push(text.slice(last, m.index), false);
+      push(m[1], true);
+      last = re.lastIndex;
     }
-    return us[0] || en[0] || null;
+    if (last < text.length) push(text.slice(last), false);
+    if (!out.length) out.push({ text: String(text || "").replace(/\s+/g, " ").trim(), lang: "en-US" });
+    return out;
   }
 
   /* 앱의 모든 발음 버튼(단어·구절·예문·사전)이 이 한 함수만 거칩니다.
@@ -1478,30 +1536,42 @@
     }
     const synth = window.speechSynthesis;
     const speed = rate || 0.9;
+    const segs = splitSpeechText(clean);
     const token = ++speakToken;
     if (speakingEl && speakingEl !== el) setSpeakingMark(speakingEl, false);
     setSpeakingMark(el || null, true);
-    logSpeech({ text: clean, rate: speed, at: Date.now(), result: "requested" });
+    logSpeech({ text: clean, rate: speed, at: Date.now(), result: "requested", lang: segs[0].lang });
+    let segIdx = 0;
 
     const finish = (result) => {
       if (token !== speakToken) return;
       setSpeakingMark(el || null, false);
-      logSpeech({ text: clean, rate: speed, at: Date.now(), result: result });
+      logSpeech({ text: clean, rate: speed, at: Date.now(), result: result, lang: segs[Math.min(segIdx, segs.length - 1)].lang });
     };
 
     const fire = (attempt) => {
       if (token !== speakToken) return;
+      const myIdx = segIdx;
+      const seg = segs[myIdx];
       let started = false;
-      const u = new SpeechSynthesisUtterance(clean);
-      u.lang = "en-US";
-      const v = pickEnglishVoice();
+      const u = new SpeechSynthesisUtterance(seg.text);
+      u.lang = seg.lang;
+      const v = seg.lang === "ko-KR" ? pickKoreanVoice() : pickEnglishVoice();
       if (v) u.voice = v;
       u.rate = speed;
-      u.pitch = 1.05;
+      u.pitch = 1.0;
       u.volume = 1;
-      u.onstart = () => { started = true; logSpeech({ text: clean, rate: speed, at: Date.now(), result: "started" }); };
-      u.onend = () => finish("ended");
-      u.onerror = () => finish("error");
+      u.onstart = () => { started = true; logSpeech({ text: seg.text, rate: speed, at: Date.now(), result: "started", lang: seg.lang }); };
+      u.onend = () => {
+        if (token !== speakToken || segIdx !== myIdx) return;
+        if (myIdx + 1 < segs.length) {
+          segIdx = myIdx + 1;
+          fire(0);
+        } else {
+          finish("ended");
+        }
+      };
+      u.onerror = () => { if (token === speakToken && segIdx === myIdx) finish("error"); };
       try {
         synth.speak(u);
         // iOS는 취소 뒤 엔진이 멈춰(paused) 있으면 넣은 문장을 재생하지 않습니다.
@@ -1511,16 +1581,16 @@
         return;
       }
       window.setTimeout(() => {
-        if (token !== speakToken) return;
+        if (token !== speakToken || segIdx !== myIdx) return;
         if (started || speechAlive(synth)) {
           // 시작·종료 신호를 보내지 않는 브라우저가 있어 버튼 표시만 따로 정리합니다.
-          window.setTimeout(() => { if (!speechAlive(synth)) finish("ended"); }, 12000);
+          window.setTimeout(() => { if (token === speakToken && segIdx === myIdx && !speechAlive(synth)) finish("ended"); }, 12000);
           return;
         }
         if (attempt >= 1) { finish("silent"); return; }
         try { synth.cancel(); } catch (e) {}
         window.setTimeout(() => {
-          if (token !== speakToken) return;
+          if (token !== speakToken || segIdx !== myIdx) return;
           fire(attempt + 1);
         }, 220);
       }, 800);
@@ -1587,7 +1657,8 @@
       const chatStatus = $("#chat-mic-status");
       if (chatStatus) {
         chatStatus.classList.toggle("hidden", !on);
-        chatStatus.textContent = on ? "🎤 릴리가 듣고 있어… 영어로 말해 봐!" : "";
+        chatStatus.classList.toggle("is-listening", on);
+        chatStatus.setAttribute("aria-hidden", on ? "false" : "true");
       }
     }
   }
@@ -1648,8 +1719,7 @@
     } else if (mode === "pron") {
       setMicListening("pron", true);
     } else if (mode === "chat") {
-      const chatInput = $("#chat-input");
-      if (chatInput) chatInput.value = "";
+      if (typeof chatSetPending === "function") chatSetPending("");
       if (typeof chatTouch === "function") chatTouch();
       setMicListening("chat", true);
     }
@@ -1664,12 +1734,13 @@
         return;
       }
       recognizer = rec;
-      rec.lang = "en-US";
+      rec.lang = (mode === "chat") ? chatListenLangCode() : "en-US";
       rec.interimResults = false;
       rec.maxAlternatives = 5;
       rec.continuous = false;
 
       let gotResult = false;
+      let hadError = false;
       const isCurrent = () => session === recSession && recognizer === rec;
 
       rec.onstart = () => {
@@ -1700,8 +1771,10 @@
           } else if (mode === "pron") {
             showPronunciationResult(pronTarget, alts, pronTargetBox);
           } else if (mode === "chat") {
+            // v18: 들은 말을 바로 보내지 않고 미리보기로 보여 줍니다. 보내기를 누르면 전송!
             const spoken = alts[0].replace(/\s+/g, " ").trim();
-            chatSend(spoken, "voice");
+            if (typeof chatSetPending === "function") chatSetPending(spoken);
+            if (typeof chatTouch === "function") chatTouch();
           }
         } catch (e) { /* ignore */ }
       };
@@ -1714,6 +1787,7 @@
 
       rec.onerror = (event) => {
         if (!isCurrent()) return;
+        hadError = true;
         const code = event && event.error;
         setMicListening(mode, false);
         if (code === "not-allowed" || code === "service-not-allowed") {
@@ -1734,6 +1808,10 @@
         recognizer = null;
         recognizerMode = null;
         setMicListening(mode, false);
+        // iOS Safari 등은 결과 없이 조용히 끝날 때가 있어요 → 부드럽게 다시 해 보라고 알려 줍니다
+        if (mode === "chat" && !gotResult && !hadError) {
+          toast("잘 안 들렸어! 🎤를 다시 눌러 말해 볼까?");
+        }
       };
 
       tries += 1;
@@ -2725,7 +2803,7 @@
   let activeTabId = "word";
 
   function chatData() {
-    return window.LILY_CHAT || { topics: [], rates: [{ key: "slow", ko: "천천히", rate: 0.75 }], defaultRate: "slow", globalRules: [], noTopicReplies: [] };
+    return window.LILY_CHAT || { topics: [], rates: [{ key: "slow", ko: "천천히", rate: 0.65 }], defaultRate: "slow", globalRules: [], noTopicReplies: [] };
   }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function dateKeyOf(d) { const x = d || new Date(); return x.getFullYear() + "-" + pad2(x.getMonth() + 1) + "-" + pad2(x.getDate()); }
@@ -2738,18 +2816,21 @@
     if (!Array.isArray(c.stamps)) c.stamps = [];
     if (!Array.isArray(c.log)) c.log = [];
     if (!c.rateKey) c.rateKey = chatData().defaultRate || "slow";
+    if (c.listenLang !== "ko") c.listenLang = "en";
     return c;
   }
   function chatRates() {
     const d = chatData();
-    return (d.rates && d.rates.length) ? d.rates : [{ key: "slow", ko: "천천히", rate: 0.75 }];
+    return (d.rates && d.rates.length) ? d.rates : [{ key: "slow", ko: "천천히", rate: 0.65 }];
   }
   function chatRateValue() {
     const c = ensureChatState();
     const list = chatRates();
     const r = list.find((x) => x.key === c.rateKey) || list.find((x) => x.key === (chatData().defaultRate || "slow")) || list[0];
-    return (r && r.rate) || 0.75;
+    return (r && r.rate) || 0.65;
   }
+  function chatListenLang() { return ensureChatState().listenLang === "ko" ? "ko" : "en"; }
+  function chatListenLangCode() { return chatListenLang() === "ko" ? "ko-KR" : "en-US"; }
   function fmtTime(sec) { sec = Math.max(0, Math.floor(sec || 0)); return Math.floor(sec / 60) + ":" + pad2(sec % 60); }
   function chatTodayClamped() { const c = ensureChatState(); return Math.min(CHAT_GOAL, c.todaySeconds || 0); }
   function chatEffectiveStreak() {
@@ -2766,7 +2847,7 @@
     if (c.date === today) return false;
     state.chat = Object.assign(defaultChatState(), {
       stamps: c.stamps, streak: c.streak, bestStreak: c.bestStreak, lastDoneDate: c.lastDoneDate,
-      totalSeconds: c.totalSeconds, turns: c.turns, rateKey: c.rateKey, date: today
+      totalSeconds: c.totalSeconds, turns: c.turns, rateKey: c.rateKey, listenLang: c.listenLang, date: today
     });
     saveState();
     return true;
@@ -2811,14 +2892,162 @@
     return topics[h % topics.length];
   }
 
+  /* ---------- v18: 한국어 단어 질문 → 영어 단어 ----------
+     "사과가 영어로 뭐야?", "행복한이 뭐야?", "강아지 영어로"처럼 한 낱말(짧은 말)을 영어로 물으면
+     내장 단어장(words*.js)의 한국어 뜻 + 아이들이 자주 묻는 낱말(chat-lily.js koExtras)에서 찾아
+     그 영어 낱말을 바로 알려 줍니다. 문장 통역은 하지 않습니다. */
+  let koIndexCache = null;
+  function koNormKey(s) {
+    return String(s || "").replace(/[~^]/g, "").replace(/[?!.,;:"'“”‘’()\[\]{}]/g, " ").replace(/\s+/g, "").trim();
+  }
+  function koFormList(term) {
+    const out = [];
+    const base = koNormKey(term);
+    if (!base) return out;
+    out.push(base);
+    if (/하다$/.test(base) && base.length > 3) out.push(base.slice(0, -2));
+    if (/(한|운|인|난|된)$/.test(base) && base.length > 2) out.push(base.slice(0, -1) + "색");
+    if (/색의$/.test(base)) out.push(base.slice(0, -1));
+    return out;
+  }
+  function buildKoIndex() {
+    const idx = {};
+    const add = (key, en) => { if (!key || !en) return; if (!idx[key]) idx[key] = []; if (idx[key].indexOf(en) === -1) idx[key].push(en); };
+    const extras = (window.LILY_CHAT && window.LILY_CHAT.koExtras) || {};
+    Object.keys(extras).forEach((k) => {
+      const val = extras[k];
+      koFormList(k).forEach((f) => (Array.isArray(val) ? val : [val]).forEach((en) => add(f, en)));
+    });
+    HEADWORDS.forEach((w) => {
+      (DB[w] || []).forEach((sense) => {
+        String(sense.ko || "").split(/[,，/·;]+/).forEach((part) => {
+          koFormList(part.replace(/\([^)]*\)/g, " ")).forEach((f) => add(f, w));
+        });
+      });
+    });
+    return idx;
+  }
+  function koIndex() { if (!koIndexCache) koIndexCache = buildKoIndex(); return koIndexCache; }
+
+  const KO_Q_TAIL_RES = [
+    /(?:영어로|영어|english)\s*(?:어떻게|어케)?\s*(?:말해\s*줘|말해\s*봐|말해요|말해|해\s*줘|해요|해|뭐야|뭐예요|뭐지|뭐라고\s*해|뭐라고|알려\s*줘|가르쳐\s*줘|뭐게)?\s*(?:뭐야|뭐예요|뭐지|뭐라고\s*해|뭐라고)?\s*$/i,
+    /(?:무슨\s*뜻(?:이야|이지|이에요|일까)?|뜻(?:이|은)?\s*뭐(?:야|예요|지)?)\s*$/,
+    /뭐(?:야|예요|지|게|라고(?:\s*해)?)\s*$/,
+    /(?:어떻게|어케)\s*(?:말해\s*줘|말해\s*봐|말해요|말해|해\s*줘|해요|해)?\s*$/,
+    /(?:알려\s*줘|가르쳐\s*줘|말해\s*줘|말해\s*봐|궁금해|물어볼게)\s*$/
+  ];
+  /* 친구 대화 문장이 '한국어로 낱말을 묻는 질문'인지 살피고, 묻고 있는 한국어 낱말을 꺼냅니다. 아니면 null. */
+  function chatKoreanWordQuery(raw) {
+    let s = String(raw || "").replace(/[?!.,~…]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!/[가-힣]/.test(s)) return null;
+    s = s.replace(/^(?:릴리야|릴리|있잖아|얘들아)[,\s]*/g, "").trim();
+    const hasEng = /(영어|english)/i.test(s);
+    const hasAsk = /(뭐야|뭐예요|뭐지|뭐라고|뭐게|무슨\s*뜻|뜻(?:이|은)?\s*뭐|어떻게\s*말|어떻게\s*해|어케|알려\s*줘|가르쳐\s*줘|말해\s*줘|뭔지|뭐임)/.test(s);
+    if (!hasEng && !hasAsk) return null;
+    let t = s;
+    for (let i = 0; i < 6; i++) {
+      const before = t;
+      for (const re of KO_Q_TAIL_RES) t = t.replace(re, "").trim();
+      t = t.replace(/[,\s]+$/g, "").replace(/^[,\s]+/g, "");
+      if (t === before) break;
+    }
+    return { target: t, original: s };
+  }
+  const KO_PARTICLES = ["으로", "에서", "에게", "한테", "부터", "까지", "처럼", "보다", "이나", "이랑", "랑", "과", "와", "은", "는", "이", "가", "을", "를", "의", "도", "만", "요", "나", "에", "로", "야"];
+  /* 꺼낸 한국어 말에서 조사(은/는/이/가/을/를 …)를 떼어 보고, 사전에서 영어 낱말을 찾습니다. */
+  function koResolveWord(target) {
+    const idx = koIndex();
+    const base = koNormKey(target);
+    if (!base) return null;
+    const cands = [base];
+    for (const p of KO_PARTICLES) {
+      if (base.length > p.length && base.slice(-p.length) === p) cands.push(base.slice(0, -p.length));
+    }
+    const m = base.match(/^(.+?)(?:이라는|라는|이란|란)$/);
+    if (m) cands.push(m[1]);
+    for (const c of cands) {
+      if (idx[c] && idx[c].length) return { key: c, base: base, words: idx[c].slice() };
+    }
+    return null;
+  }
+  function koDisplayWord(target) {
+    const raw = String(target || "").trim();
+    const base = koNormKey(raw);
+    for (const p of KO_PARTICLES) {
+      if (base.length > p.length && base.slice(-p.length) === p) {
+        return raw.slice(0, Math.max(0, raw.length - p.length)).trim() || raw;
+      }
+    }
+    return raw;
+  }
+  function koWithTopicParticle(term) {
+    const s = String(term || "").trim();
+    if (!s) return s;
+    const ch = s.charCodeAt(s.length - 1);
+    const hasBatchim = ch >= 0xac00 && ch <= 0xd7a3 && ((ch - 0xac00) % 28) > 0;
+    return s + (hasBatchim ? "은" : "는");
+  }
+  function chatKoWordReply(raw) {
+    const q = chatKoreanWordQuery(raw);
+    if (!q) return null;
+    const target = q.target;
+    if (!target) {
+      return {
+        say: "Which word do you want to know? 😊 Tell me like this: 사과가 영어로 뭐야?",
+        ko: "어떤 단어가 궁금해? 😊 '사과가 영어로 뭐야?'처럼 물어봐 줘!", lookup: true, notFound: true
+      };
+    }
+    const hit = koResolveWord(target);
+    if (hit) {
+      const words = hit.words.filter((w) => w && isKidSafeText(w));
+      if (words.length) {
+        const primary = words[0];
+        const cap = primary.charAt(0).toUpperCase() + primary.slice(1);
+        const shownKo = hit.base !== hit.key ? target.trim().slice(0, target.trim().length - (hit.base.length - hit.key.length)).trim() : target.trim();
+        const topicKo = koWithTopicParticle(shownKo || target.trim());
+        if (words.length === 1) {
+          return {
+            say: cap + "! 🌟 " + shownKo + " is " + primary + " in English. Can you say " + primary + "?",
+            ko: topicKo + " 영어로 " + primary + "이야! 🌟 한 번 따라 말해 볼래?",
+            word: primary, words: words, koTerm: shownKo, lookup: true
+          };
+        }
+        const others = words.slice(0, 2);
+        return {
+          say: "Hmm, " + shownKo + " can be " + others.join(" or ") + " in English! 🌟 Can you say " + primary + "?",
+          ko: topicKo + " 영어로 " + others.join(" 또는 ") + "이야! 🌟 어떤 뜻인지 말해 줘!",
+          word: primary, words: words, koTerm: shownKo, lookup: true
+        };
+      }
+    }
+    // 못 찾은 경우 — 문장 통역은 하지 않습니다
+    const noSpace = target.replace(/\s+/g, "");
+    if (/\s/.test(target) || noSpace.length >= 10) {
+      return {
+        say: "Oops! I can only help with one word at a time. 😊 한 단어씩 물어봐 줘! Try: 사과가 영어로 뭐야?",
+        ko: "앗, 나는 한 번에 한 단어만 알려 줄 수 있어! 😊 '사과가 영어로 뭐야?'처럼 한 단어씩 물어봐 줘!",
+        lookup: true, notFound: true, sentence: true
+      };
+    }
+    return {
+      say: "Hmm, I don't know that word yet! 🤔 다른 단어로 물어보거나 영어로 설명해 줄래?",
+      ko: koWithTopicParticle(koDisplayWord(target)) + " 영어로 아직 몰라! 🤔 다른 단어로 물어보거나, 어떤 건지 영어로 설명해 줘.",
+      lookup: true, notFound: true, word: null, koTerm: koDisplayWord(target)
+    };
+  }
+
   /* 앨리스의 말을 듣고 릴리가 대답할 문장을 고릅니다.
-     - 지금 주제·단계의 키워드 규칙 → 없으면 다른 주제 낱말에 반갑게 반응(단계 유지) → 없으면 부드러운 되받기(다음 단계로) */
+     - 한국어로 낱말을 물으면(chatKoWordReply) 그 영어 낱말을 바로 알려 줍니다.
+     - 지금 주제·단계의 키워드 규칙 → 없으면 다른 주제 낱말에 반갑게 반응(단계 유지) → 없으면 부드러운 되받기(다음 단계로)
+     - v18: 대답 보기(칩)는 주지 않습니다. */
   function chatReply(text) {
     const c = ensureChatState();
     const d = chatData();
     const raw = String(text || "").trim();
     if (/[가-힣]/.test(raw)) {
-      return { say: "Oops! I only speak English. 😊 Can you say it in English? Try: I like it!", ko: "앗, 나는 영어만 할 수 있어! 영어로 말해 볼래? 예: I like it!" };
+      const kw = chatKoWordReply(raw);
+      if (kw) return kw;
+      return { say: "Oops! I only speak English. 😊 Can you say it in English? Try: I like it!", ko: "앗, 나는 영어만 할 수 있어! 영어로 말해 볼래? 예: I like it! (궁금한 단어는 '사과가 영어로 뭐야?'처럼 물어봐도 좋아!)" };
     }
     const low = chatLow(raw);
     let topic = chatTopicById(c.topicId);
@@ -2829,9 +3058,9 @@
     }
     if (!topic) {
       const g0 = chatMatchRule(d.globalRules, low);
-      if (g0) return { say: g0.say, ko: g0.sayKo, chips: c.chips || null };
+      if (g0) return { say: g0.say, ko: g0.sayKo };
       const r0 = chatPick(d.noTopicReplies, c.turns);
-      return { say: r0.say, ko: r0.sayKo, chips: (c.topicId ? c.chips : null) };
+      return { say: r0.say, ko: r0.sayKo };
     }
 
     const stageIdx = Math.min(c.stage || 0, topic.stages.length);
@@ -2840,18 +3069,18 @@
     if (rule) {
       const nextStage = Math.min(topic.stages.length, stageIdx + 1);
       c.stage = nextStage;
-      return { say: rule.say, ko: rule.sayKo, chips: chatChipsForStage(topic, nextStage), advanced: true };
+      return { say: rule.say, ko: rule.sayKo, advanced: true };
     }
     const g = chatMatchRule(d.globalRules, low);
     if (g && c.globalLast !== g.say) {
       c.globalLast = g.say;
-      return { say: g.say, ko: g.sayKo, chips: c.chips || chatChipsForStage(topic, stageIdx), reacted: true };
+      return { say: g.say, ko: g.sayKo, reacted: true };
     }
     const fb = chatPick(stageObj && stageObj.fallback, (c.turns || 0) + stageIdx);
     const nextStage = Math.min(topic.stages.length, stageIdx + 1);
     c.stage = nextStage;
-    if (fb) return { say: fb.say, ko: fb.sayKo, chips: chatChipsForStage(topic, nextStage), advanced: true };
-    return { say: "Tell me more, Alice! I'm listening. 😊", ko: "더 말해 줘, 앨리스! 잘 듣고 있어.", chips: chatChipsForStage(topic, nextStage), advanced: true };
+    if (fb) return { say: fb.say, ko: fb.sayKo, advanced: true };
+    return { say: "Tell me more, Alice! I'm listening. 😊", ko: "더 말해 줘, 앨리스! 잘 듣고 있어.", advanced: true };
   }
 
   function chatTouch() { chatLastActiveAt = Date.now(); if (chatIdlePaused) chatIdlePaused = false; }
@@ -2871,10 +3100,10 @@
     c.turns = (c.turns || 0) + 1;
     const reply = chatReply(msg);
     const entry = chatPush("lily", reply.say, reply.ko);
-    c.chips = reply.chips || null;
+    // v18: 대답 보기(칩) 없음
+    c.chips = null;
     saveState();
     renderChatLog();
-    renderChatChips();
     renderChatTopics();
     renderChatTimer();
     if (typeof speak === "function") {
@@ -2891,11 +3120,10 @@
     chatTouch();
     c.topicId = topic.id;
     c.stage = 0;
-    c.chips = (topic.chips || []).slice();
+    c.chips = null;
     const entry = chatPush("lily", topic.opener, topic.openerKo);
     saveState();
     renderChatLog();
-    renderChatChips();
     renderChatTopics();
     renderChatTimer();
     speak(topic.opener, chatRateValue(), chatBubbleEl(entry.id));
@@ -2939,7 +3167,6 @@
     const ko = "와, 앨리스! 오늘 나랑 3분이나 이야기했어! 정말 자랑스러워!";
     const entry = chatPush("lily", say, ko, { celebrate: true });
     renderChatLog();
-    renderChatChips();
     renderChatTopics();
     renderChatTimer();
     speak(say, chatRateValue(), chatBubbleEl(entry.id));
@@ -3050,14 +3277,55 @@
     } catch (e) { /* ignore */ }
   }
 
+  /* v18: 대답 보기(칩)는 더 이상 보여 주지 않습니다. (예전 호출이 있어도 빈칸으로만 둠) */
   function renderChatChips() {
     const root = $("#chat-chips");
     if (!root) return;
+    root.innerHTML = "";
+    root.classList.add("empty");
+  }
+
+  function renderChatListenLang() {
+    const root = $("#chat-listen-lang");
+    if (!root) return;
+    const lang = chatListenLang();
+    const btns = root.querySelectorAll ? root.querySelectorAll("[data-chat-lang]") : [];
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      const on = b.getAttribute("data-chat-lang") === lang;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  /* v18: 마이크로 들은 말은 바로 보내지 않고, 보내기를 누르기 전까지 미리보기로 보여 줍니다. */
+  let chatPendingText = "";
+  function chatSetPending(text) {
+    chatPendingText = String(text || "").replace(/\s+/g, " ").trim();
+    const box = $("#chat-transcript");
+    const txt = $("#chat-transcript-text");
+    const btn = $("#chat-send-btn");
+    if (txt) {
+      txt.textContent = chatPendingText;
+      txt.setAttribute("lang", /[가-힣]/.test(chatPendingText) ? "ko" : "en");
+    }
+    if (box) box.classList.toggle("hidden", !chatPendingText);
+    if (btn) btn.classList.toggle("has-transcript", !!chatPendingText);
+  }
+  function chatPending() { return chatPendingText; }
+  /* 보내기 — 마이크로 들은 말(미리보기)을 릴리에게 보냅니다. */
+  function chatSendPending() {
+    const text = chatPendingText;
+    if (!text) { toast("먼저 🎤 마이크를 눌러서 말해 봐!"); chatTouch(); return null; }
+    chatSetPending("");
+    return chatSend(text, "voice");
+  }
+  function chatSetListenLang(lang) {
     const c = ensureChatState();
-    const chips = Array.isArray(c.chips) ? c.chips : [];
-    if (!chips.length) { root.innerHTML = ""; root.classList.add("empty"); return; }
-    root.classList.remove("empty");
-    root.innerHTML = chips.map((t) => '<button class="chat-chip" type="button" data-chat-chip="' + esc(t) + '">' + esc(t) + '</button>').join("");
+    c.listenLang = lang === "ko" ? "ko" : "en";
+    saveState();
+    renderChatListenLang();
+    return c.listenLang;
   }
 
   function chatOnOpen() {
@@ -3066,6 +3334,7 @@
     chatIdlePaused = false;
     const fresh = ensureChatGreeting();
     renderChatRate();
+    renderChatListenLang();
     renderChatTopics();
     renderChatLog();
     renderChatChips();
@@ -3074,15 +3343,6 @@
       const c = ensureChatState();
       if (c.log[0]) speak(c.log[0].text, chatRateValue(), chatBubbleEl(c.log[0].id));
     }
-  }
-
-  function chatSendFromInput() {
-    const input = $("#chat-input");
-    if (!input) return;
-    const text = String(input.value || "").trim();
-    if (!text) { input.focus && input.focus(); return; }
-    input.value = "";
-    chatSend(text, "text");
   }
 
   function chatHandleLogClick(btn) {
@@ -3105,26 +3365,15 @@
 
   function bindChatEvents() {
     const sendBtn = $("#chat-send-btn");
-    if (sendBtn) sendBtn.addEventListener("click", chatSendFromInput);
-    const input = $("#chat-input");
-    if (input) input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); chatSendFromInput(); } });
+    if (sendBtn) sendBtn.addEventListener("click", chatSendPending);
     const micBtn = $("#chat-mic-btn");
     if (micBtn) micBtn.addEventListener("click", () => startRecognition("chat"));
-
-    const chips = $("#chat-chips");
-    if (chips) chips.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-chat-chip]");
+    const langBox = $("#chat-listen-lang");
+    if (langBox) langBox.addEventListener("click", (e) => {
+      const b = e.target.closest ? e.target.closest("[data-chat-lang]") : null;
       if (!b) return;
-      const text = b.getAttribute("data-chat-chip");
-      if (!text) return;
-      if (/\.\.\.$|…$/.test(text)) {
-        // 끝이 ... 인 칩은 문장을 이어 쓸 수 있게 입력창에 채워 줍니다
-        const inp = $("#chat-input");
-        if (inp) { inp.value = text.replace(/\.\.\.$/, "").replace(/…$/, "").trim() + " "; inp.focus(); }
-        chatTouch();
-        return;
-      }
-      chatSend(text, "chip");
+      chatSetListenLang(b.getAttribute("data-chat-lang"));
+      chatTouch();
     });
 
     const log = $("#chat-log");
@@ -3188,6 +3437,7 @@
     ensureChatState();
     chatRollDay();
     renderChatRate();
+    renderChatListenLang();
     renderChatTopics();
     renderChatLog();
     renderChatChips();
@@ -3435,7 +3685,7 @@
     // 서비스 워커 등록 (오프라인/PWA)
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js?v=17").catch(() => { /* 등록 실패해도 앱은 동작 */ });
+        navigator.serviceWorker.register("sw.js?v=18").catch(() => { /* 등록 실패해도 앱은 동작 */ });
       });
     }
   }
@@ -3468,6 +3718,11 @@
     posFinderBox: function (w, senses, sfx) { return grammarSlotBoxHtml(w, senses || DB[w] || [], sfx || ""); },
     // v17: 어린이 안전 필터 (검증용)
     isKidSafeText: isKidSafeText,
+    // v18: 목소리 고르기·말하기 나누기 (검증용)
+    reloadVoices: loadVoices,
+    pickEnglishVoice: pickEnglishVoice,
+    pickKoreanVoice: pickKoreanVoice,
+    splitSpeechText: splitSpeechText,
     state: function () { return state; },
     // v13: 라이팅 10단계 · 친구 대화 (검증용)
     writingLevels: function () { return getWritingLevels(); },
@@ -3525,6 +3780,17 @@
       yesterdayKey: yesterdayKey,
       logHtml: function () { return ($("#chat-log") || {}).innerHTML || ""; },
       chipsHtml: function () { return ($("#chat-chips") || {}).innerHTML || ""; },
+      // v18: 한국어 단어 질문·마이크 미리보기·듣는 말 언어 (검증용)
+      koWord: function (t) { return chatKoWordReply(t); },
+      koreanWordQuery: chatKoreanWordQuery,
+      koResolve: function (t) { return koResolveWord(t); },
+      koIndex: koIndex,
+      pendingText: chatPending,
+      setPending: chatSetPending,
+      sendPending: chatSendPending,
+      listenLang: chatListenLang,
+      setListenLang: chatSetListenLang,
+      rates: chatRates,
       timerHtml: function () { return { text: ($("#chat-time-text") || {}).textContent || "", fill: (($("#chat-timer-fill") || {}).style || {}).width || "", msg: ($("#chat-timer-msg") || {}).textContent || "", streak: ($("#chat-streak") || {}).textContent || "" }; },
       limiterOff: function () { /* noop */ }
     }

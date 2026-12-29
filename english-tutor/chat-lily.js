@@ -12,12 +12,63 @@
     introKo: "안녕, 앨리스! 나는 릴리야.",
     introQuestion: "What do you want to talk about today? Pick a topic below! 👇",
     introQuestionKo: "오늘은 무슨 이야기를 해 볼까? 아래에서 주제를 골라 봐!",
+    /* v18: 말이 조금 빠르다는 피드백 → 기본 속도를 더 천천히(0.75 → 0.65)로 낮춤 */
     rates: [
-      { key: "slowest", ko: "아주 천천히", en: "very slow", rate: 0.6 },
-      { key: "slow", ko: "천천히", en: "slow", rate: 0.75 },
-      { key: "normal", ko: "보통", en: "normal", rate: 0.95 }
+      { key: "slowest", ko: "아주 천천히", en: "very slow", rate: 0.5 },
+      { key: "slow", ko: "천천히", en: "slow", rate: 0.65 },
+      { key: "normal", ko: "보통", en: "normal", rate: 0.8 }
     ],
     defaultRate: "slow",
+
+    /* v18: 한국어로 "~가 영어로 뭐야?" 하고 묻는 낱말 → 영어 낱말 (아이들이 자주 묻는 낱말 보강).
+       내장 단어장(words*.js)의 한국어 뜻에서 찾을 수 없는 낱말만 여기에 더했고,
+       내장 단어장에 이미 있는 뜻(고양이·그림·노래 등)은 같은 영어로 합쳐집니다. */
+    koExtras: {
+      /* 음식 */
+      "초콜릿": "chocolate", "초콜레이트": "chocolate", "초코": "chocolate", "도넛": "donut",
+      "라면": "ramen", "김치": "kimchi", "만두": "dumpling", "김밥": "gimbap", "떡볶이": "tteokbokki",
+      "핫도그": "hot dog", "치킨": "chicken", "복숭아": "peach", "체리": "cherry", "레몬": "lemon",
+      "파인애플": "pineapple", "망고": "mango", "키위": "kiwi", "옥수수": "corn", "감자": "potato",
+      "토마토": "tomato", "당근": "carrot", "양파": "onion", "오이": "cucumber", "고구마": "sweet potato",
+      "호박": "pumpkin", "브로콜리": "broccoli", "버섯": "mushroom",
+      /* 색 */
+      "빨강": "red", "빨간색": "red", "파랑": "blue", "파란색": "blue", "노랑": "yellow", "노란색": "yellow",
+      "초록": "green", "초록색": "green", "하양": "white", "하얀색": "white", "검정": "black", "검은색": "black",
+      "핑크": "pink", "분홍": "pink", "분홍색": "pink", "보라": "purple", "보라색": "purple",
+      "주황": "orange", "주황색": "orange", "갈색": "brown", "회색": "gray",
+      /* 동물 */
+      "강아지": "puppy", "멍멍이": "dog", "야옹이": "cat", "냥이": "cat", "다람쥐": "squirrel",
+      "햄스터": "hamster", "고슴도치": "hedgehog", "병아리": "chick", "송아지": "calf", "새끼고양이": "kitten",
+      /* 가족 */
+      "이모": "aunt", "삼촌": "uncle", "사촌": "cousin", "조카": "nephew", "쌍둥이": "twins",
+      /* 학교 */
+      "수학": "math", "과학": "science", "체육": "P.E.", "급식": "school lunch", "국어": "Korean",
+      "사회": "social studies", "학원": "academy", "유치원": "kindergarten", "필통": "pencil case",
+      "공책": "notebook", "칠판": "blackboard", "분필": "chalk",
+      /* 취미·운동·악기 */
+      "축구": "soccer", "농구": "basketball", "야구": "baseball", "배구": "volleyball", "피아노": "piano",
+      "바이올린": "violin", "기타": "guitar", "드럼": "drum", "만화": "comic", "그리기": "drawing",
+      "만들기": "craft", "블록": "blocks", "퍼즐": "puzzle", "태권도": "taekwondo",
+      /* 날씨·자연 */
+      "안개": "fog", "천둥": "thunder", "번개": "lightning", "폭풍": "storm", "태풍": "typhoon",
+      "우산": "umbrella", "단풍": "autumn leaves", "벚꽃": "cherry blossom",
+      /* 옷 */
+      "티셔츠": "T-shirt", "청바지": "jeans", "운동화": "sneakers", "장갑": "gloves", "스카프": "scarf",
+      "목도리": "scarf", "장화": "boots", "점퍼": "jacket", "패딩": "padded jacket",
+      /* 기분 */
+      "졸린": "sleepy", "심심한": "bored", "부끄러운": "shy", "외로운": "lonely", "설레는": "excited",
+      "즐거운": "happy", "배고파": "hungry", "배불러": "full",
+      /* 직업 */
+      "소방관": "firefighter", "경찰관": "police officer", "경찰": "police", "과학자": "scientist",
+      "엔지니어": "engineer", "우주비행사": "astronaut", "치과의사": "dentist", "수의사": "vet",
+      "미용사": "hairdresser", "제빵사": "baker",
+      /* 물건·도구 */
+      "태블릿": "tablet", "휴대폰": "phone", "스마트폰": "smartphone", "레고": "Lego",
+      /* 움직임·동작 */
+      "뛰다": "run", "걷다": "walk", "먹다": "eat", "자다": "sleep", "웃다": "laugh", "울다": "cry",
+      "읽다": "read", "쓰다": "write", "그리다": "draw", "노래하다": "sing", "춤추다": "dance",
+      "수영하다": "swim", "놀다": "play", "공부하다": "study"
+    },
 
     noTopicReplies: [
       { say: "Ooh, cool! Tell me more! You can also pick a topic below. 👇", sayKo: "오, 멋지다! 더 말해 줘! 아래에서 주제를 골라도 좋아." },
